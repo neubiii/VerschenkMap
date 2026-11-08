@@ -8,7 +8,8 @@ These are working engineering standards, not requirements to introduce more pack
 - Use strict TypeScript; model domain distinctions with types/discriminated unions where that prevents mistakes. Avoid `any` and unchecked casts.
 - Components own rendering, props, emits, focus/keyboard semantics and accessibility. Share behavior through small composables **only when actually reused or complex enough to warrant extraction**.
 - Prefer native semantic controls (buttons, labels, forms) before custom ARIA-heavy widgets. Map interactions must have a usable non-pointer selection path as UI is designed.
-- Keep responsive behavior consistent with the owner's dashboard: top search/filters, left feature/profile menu, central map. Exact mobile layout requires agreement.
+- Keep responsive behavior consistent with the approved dashboard layout in `product-requirements.md`: desktop left sidebar and top search/filters; mobile bottom navigation with search directly above it; map filling the remaining space. Further layout changes require agreement.
+- Keep DOM order equal to the intended focus order (search, navigation, map); do not reorder focusable regions with CSS alone or `tabindex`.
 
 ## Maintainable modules
 
