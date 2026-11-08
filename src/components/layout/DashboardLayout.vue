@@ -5,8 +5,10 @@ import DashboardHeader from './DashboardHeader.vue'
 
 <template>
   <div class="dashboard">
-    <AppSidebar class="dashboard-sidebar" />
+    <!-- DOM order sets focus order: search before navigation matches the mobile layout, and the
+      map comes last so its future focusable markers never sit between the user and the controls. -->
     <DashboardHeader class="dashboard-header" />
+    <AppSidebar class="dashboard-sidebar" />
 
     <main class="dashboard-map">
       <h1 class="visually-hidden">Explore free items</h1>
@@ -52,7 +54,12 @@ import DashboardHeader from './DashboardHeader.vue'
 
 @media (width < 48rem) {
   .dashboard {
-    grid-template-columns: 4.5rem minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'map'
+      'header'
+      'sidebar';
   }
 }
 </style>

@@ -24,6 +24,7 @@ import { SearchIcon } from '@lucide/vue'
   align-items: center;
   gap: 1rem;
   padding: 0.75rem 1.5rem;
+  padding-right: calc(1.5rem + env(safe-area-inset-right));
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
 }
@@ -65,7 +66,10 @@ import { SearchIcon } from '@lucide/vue'
 
 @media (width < 48rem) {
   .header {
-    padding: 0.75rem;
+    padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) 0.5rem
+      max(0.75rem, env(safe-area-inset-left));
+    border-top: 1px solid var(--color-line);
+    border-bottom: 0;
   }
 }
 </style>

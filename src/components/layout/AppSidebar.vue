@@ -3,7 +3,7 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
 </script>
 
 <template>
-  <nav class="sidebar" aria-label="Main">
+  <div class="sidebar">
     <p class="brand">
       <span class="brand-mark">
         <MapPinIcon :size="20" aria-hidden="true" />
@@ -11,30 +11,32 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
       <span class="brand-name">VerschenkMap</span>
     </p>
 
-    <ul class="nav-list">
-      <li>
-        <span class="nav-item" aria-current="page">
-          <MapIcon class="nav-icon" :size="20" aria-hidden="true" />
-          <span class="nav-label">Explore</span>
-        </span>
-      </li>
-      <li>
-        <button class="nav-item" type="button" disabled>
-          <SquarePlusIcon class="nav-icon" :size="20" aria-hidden="true" />
-          <span class="nav-label">Post</span>
-        </button>
-      </li>
-    </ul>
+    <nav class="sidebar-nav" aria-label="Main">
+      <ul class="nav-list">
+        <li>
+          <span class="nav-item" aria-current="page">
+            <MapIcon class="nav-icon" :size="20" aria-hidden="true" />
+            <span class="nav-label">Explore</span>
+          </span>
+        </li>
+        <li>
+          <button class="nav-item" type="button" disabled>
+            <SquarePlusIcon class="nav-icon" :size="20" aria-hidden="true" />
+            <span class="nav-label">Post</span>
+          </button>
+        </li>
+      </ul>
 
-    <ul class="nav-list nav-list-end">
-      <li>
-        <button class="nav-item" type="button" disabled>
-          <UserRoundIcon class="nav-icon" :size="20" aria-hidden="true" />
-          <span class="nav-label">Profile</span>
-        </button>
-      </li>
-    </ul>
-  </nav>
+      <ul class="nav-list nav-list-end">
+        <li>
+          <button class="nav-item" type="button" disabled>
+            <UserRoundIcon class="nav-icon" :size="20" aria-hidden="true" />
+            <span class="nav-label">Profile</span>
+          </button>
+        </li>
+      </ul>
+    </nav>
+  </div>
 </template>
 
 <style scoped>
@@ -42,7 +44,8 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
-  padding: 1rem 0.75rem;
+  padding: 1rem 0.75rem calc(1rem + env(safe-area-inset-bottom))
+    calc(0.75rem + env(safe-area-inset-left));
   overflow-y: auto;
   background: var(--color-sidebar);
   border-right: 1px solid var(--color-line);
@@ -68,6 +71,12 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
   background: var(--color-accent);
   border-radius: 0.5rem;
   transform: rotate(-4deg);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
 .nav-list {
@@ -115,29 +124,42 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
 
 @media (width < 48rem) {
   .sidebar {
-    padding: 0.75rem 0.375rem;
+    padding: 0.25rem max(0.5rem, env(safe-area-inset-right))
+      calc(0.25rem + env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+    overflow: visible;
+    border-top: 1px solid var(--color-line);
+    border-right: 0;
   }
 
   .brand {
-    justify-content: center;
-    padding: 0.25rem 0;
+    display: none;
   }
 
-  .brand-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .sidebar-nav {
+    flex-direction: row;
+  }
+
+  .nav-list {
+    flex: 2;
+    flex-direction: row;
+  }
+
+  .nav-list > li {
+    flex: 1;
+  }
+
+  .nav-list-end {
+    flex: 1;
+    margin-top: 0;
   }
 
   .nav-item {
     flex-direction: column;
+    justify-content: center;
     gap: 0.125rem;
-    padding: 0.5rem 0.25rem;
-    font-size: 0.75rem;
+    min-height: 3.5rem;
+    padding: 0.375rem 0.25rem;
+    font-size: 0.8125rem;
     text-align: center;
   }
 
