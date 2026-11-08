@@ -27,6 +27,7 @@ Two-way messaging is planned for a later stage.
 - Vue 3
 - TypeScript
 - Vite
+- Lucide icons (`@lucide/vue`)
 - ESLint and Prettier
 
 **Planned integrations**

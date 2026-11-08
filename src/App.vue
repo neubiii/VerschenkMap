@@ -1,5 +1,7 @@
+<script setup lang="ts">
+import DashboardLayout from '@/components/layout/DashboardLayout.vue'
+</script>
+
 <template>
-  <main>
-    <h1>VerschenkMap</h1>
-  </main>
+  <DashboardLayout />
 </template>

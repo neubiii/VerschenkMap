@@ -28,7 +28,9 @@ Browser / Vercel
 
 ```text
 src/
-  app/          # router and dashboard shell, when needed
+  app/          # router, when needed
+  components/
+    layout/     # dashboard shell: layout grid, sidebar, header
   features/
     discovery/       # map, search, filters, selected listing
     listings/        # item posting/details/status transition UI
