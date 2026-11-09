@@ -28,10 +28,10 @@ Two-way messaging is planned for a later stage.
 - TypeScript
 - Vite
 - Lucide icons (`@lucide/vue`)
+- Leaflet with OpenStreetMap tiles for the interactive map
 - ESLint and Prettier
 
 **Planned integrations**
-- Leaflet for interactive maps
 - Pinia for shared application state where needed
 - Supabase for PostgreSQL, authentication, and image storage
 - A server-side TypeScript function for AI image analysis

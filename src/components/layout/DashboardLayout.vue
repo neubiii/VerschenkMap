@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppSidebar from './AppSidebar.vue'
 import DashboardHeader from './DashboardHeader.vue'
+import DiscoveryMap from '@/features/discovery/DiscoveryMap.vue'
 </script>
 
 <template>
@@ -12,7 +13,7 @@ import DashboardHeader from './DashboardHeader.vue'
 
     <main class="dashboard-map">
       <h1 class="visually-hidden">Explore free items</h1>
-      <p class="map-placeholder">The interactive map will appear here.</p>
+      <DiscoveryMap />
     </main>
   </div>
 </template>
@@ -36,20 +37,13 @@ import DashboardHeader from './DashboardHeader.vue'
   grid-area: header;
 }
 
+/* Safe-area padding on the edges that touch the screen keeps the map's corner controls and
+   attribution clear of notches and the home indicator. */
 .dashboard-map {
   grid-area: map;
   display: grid;
-  place-items: center;
-  padding: 1.5rem;
-  background-color: var(--color-canvas);
-  background-image: radial-gradient(var(--color-line) 1px, transparent 1px);
-  background-size: 1.5rem 1.5rem;
-}
-
-.map-placeholder {
-  margin: 0;
-  color: var(--color-muted);
-  text-align: center;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+  background: var(--color-canvas);
 }
 
 @media (width < 48rem) {
@@ -60,6 +54,10 @@ import DashboardHeader from './DashboardHeader.vue'
       'map'
       'header'
       'sidebar';
+  }
+
+  .dashboard-map {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
 }
 </style>
