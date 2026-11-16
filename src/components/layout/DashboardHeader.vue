@@ -1,5 +1,15 @@
 <script setup lang="ts">
 import { SearchIcon } from '@lucide/vue'
+import {
+  DISCOVERY_RADIUS_OPTIONS,
+  type DiscoveryRadius,
+} from '@/features/discovery/discoveryRadius'
+
+const radius = defineModel<DiscoveryRadius>('radius', { required: true })
+
+function formatRadius(meters: DiscoveryRadius) {
+  return `${meters / 1000} km`
+}
 </script>
 
 <template>
@@ -14,6 +24,12 @@ import { SearchIcon } from '@lucide/vue'
         placeholder="Search free items"
         disabled
       />
+      <label class="visually-hidden" for="discovery-radius">Distance</label>
+      <select id="discovery-radius" v-model="radius" class="distance-select">
+        <option v-for="option in DISCOVERY_RADIUS_OPTIONS" :key="option" :value="option">
+          {{ formatRadius(option) }}
+        </option>
+      </select>
     </div>
   </header>
 </template>
@@ -31,7 +47,9 @@ import { SearchIcon } from '@lucide/vue'
 
 .search {
   position: relative;
+  display: flex;
   flex: 1;
+  gap: 0.5rem;
   max-width: 40rem;
 }
 
@@ -44,7 +62,8 @@ import { SearchIcon } from '@lucide/vue'
 }
 
 .search-input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 2.75rem;
   padding: 0.5rem 1rem 0.5rem 2.5rem;
   font: inherit;
@@ -62,6 +81,17 @@ import { SearchIcon } from '@lucide/vue'
 .search-input:disabled {
   cursor: not-allowed;
   opacity: 1;
+}
+
+.distance-select {
+  flex-shrink: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  color: var(--color-ink);
+  background: var(--color-sidebar);
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
 }
 
 @media (width < 48rem) {
