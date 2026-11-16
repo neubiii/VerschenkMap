@@ -1,18 +1,26 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import AppSidebar from './AppSidebar.vue'
 import DashboardHeader from './DashboardHeader.vue'
+import DiscoveryMap from '@/features/discovery/DiscoveryMap.vue'
+import {
+  DEFAULT_DISCOVERY_RADIUS,
+  type DiscoveryRadius,
+} from '@/features/discovery/discoveryRadius'
+
+const discoveryRadius = ref<DiscoveryRadius>(DEFAULT_DISCOVERY_RADIUS)
 </script>
 
 <template>
   <div class="dashboard">
     <!-- DOM order sets focus order: search before navigation matches the mobile layout, and the
       map comes last so its future focusable markers never sit between the user and the controls. -->
-    <DashboardHeader class="dashboard-header" />
+    <DashboardHeader v-model:radius="discoveryRadius" class="dashboard-header" />
     <AppSidebar class="dashboard-sidebar" />
 
     <main class="dashboard-map">
       <h1 class="visually-hidden">Explore free items</h1>
-      <p class="map-placeholder">The interactive map will appear here.</p>
+      <DiscoveryMap :radius="discoveryRadius" />
     </main>
   </div>
 </template>
@@ -36,20 +44,14 @@ import DashboardHeader from './DashboardHeader.vue'
   grid-area: header;
 }
 
+/* Safe-area padding on the edges that touch the screen keeps the map's corner controls and
+   attribution clear of notches and the home indicator. On desktop a small right gutter keeps the
+   map off the window edge; mobile keeps the full width for the map. */
 .dashboard-map {
   grid-area: map;
   display: grid;
-  place-items: center;
-  padding: 1.5rem;
-  background-color: var(--color-canvas);
-  background-image: radial-gradient(var(--color-line) 1px, transparent 1px);
-  background-size: 1.5rem 1.5rem;
-}
-
-.map-placeholder {
-  margin: 0;
-  color: var(--color-muted);
-  text-align: center;
+  padding: 0 calc(1rem + env(safe-area-inset-right)) env(safe-area-inset-bottom) 0;
+  background: var(--color-canvas);
 }
 
 @media (width < 48rem) {
@@ -60,6 +62,10 @@ import DashboardHeader from './DashboardHeader.vue'
       'map'
       'header'
       'sidebar';
+  }
+
+  .dashboard-map {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
 }
 </style>

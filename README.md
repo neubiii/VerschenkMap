@@ -1,71 +1,52 @@
 # VerschenkMap
 
-A map-based web application for discovering and sharing free items in your neighborhood, inspired by the German practice of *Zu Verschenken*.
+A map-based web app for finding and sharing free items nearby, inspired by the German practice of *zu verschenken*: leaving usable furniture, books or appliances outside for anyone to take. Unless you happen to walk past at the right time, you never know they're there.
 
-People often leave usable furniture, books, appliances, and other objects outside for anyone to take. But unless you happen to walk past at the right time, you might never know they're there.
+This is a learning and portfolio project, not a public product.
 
-VerschenkMap explores a simpler way to connect these free items with people nearby.
+## Features
 
-## What I'm Building
+**Working now**
 
-A location-based platform where users can:
+- Map-centred dashboard: sidebar navigation (Explore, Post, Profile) and a search bar on desktop; a bottom navigation bar with the search directly above it on mobile.
+- Interactive Leaflet map with OpenStreetMap tiles, centred on the browser's location when permission is given.
+- Distance selector (1 km, 2.5 km or 5 km; 2.5 km by default) that limits map navigation to that radius around the user.
 
-- Explore available free items on an interactive map.
-- Search and filter items by category and location.
-- Post individual items with photos and pickup details.
-- Upload one photo and use AI to identify multiple objects and suggest listing details.
-- Post collections as surprise groups without describing every object.
-- Choose whether to display their identity when posting.
-- Mark collected items as taken.
-- Send a thank-you message to the person who shared an item.
+Search, posting and profiles are visible in the layout but not yet functional.
 
-Two-way messaging is planned for a later stage.
+**Planned**
 
-## Tech Stack
+- Search and filter available items, including by distance.
+- Post individual items, or upload one photo and let AI suggest an entry for each object in it.
+- Post a "surprise group" by giving only a count instead of describing every object.
+- Choose whether to show your identity on a post.
+- Mark an item as taken so it disappears from the map, and optionally send the giver a thank-you message.
 
-**Current foundation**
-- Vue 3
-- TypeScript
-- Vite
+## Tech stack
+
+- Vue 3, TypeScript, Vite
+- Leaflet with OpenStreetMap tiles
 - Lucide icons (`@lucide/vue`)
 - ESLint and Prettier
+- Planned: Supabase (PostgreSQL/PostGIS, Auth, Storage) and one server-side TypeScript function for AI image analysis
 
-**Planned integrations**
-- Leaflet for interactive maps
-- Pinia for shared application state where needed
-- Supabase for PostgreSQL, authentication, and image storage
-- A server-side TypeScript function for AI image analysis
+## Running locally
 
-The application follows a modular, feature-based architecture, with a focus on maintainability, accessibility, and performance.
-
-## Project Status
-
-**In development.**
-
-The Vue application foundation is established. Product features and integrations are being implemented incrementally.
-
-## Running Locally
-
-Requirements: A Node.js version supported by the project's `package.json` and npm.
+Requires Node.js `^22.18.0` or `>=24.12.0` and npm.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Other available commands:
-
-```bash
-npm run type-check
-npm run lint
-npm run format:check
-npm run build
-```
+| Command | Purpose |
+|---|---|
+| `npm run type-check` | TypeScript check with `vue-tsc` |
+| `npm run lint` | ESLint with auto-fix |
+| `npm run format:check` | Prettier check of `src/` |
+| `npm run build` | Type-check and production build |
 
 ## Documentation
 
-Technical decisions and project requirements are documented in the [`docs/`](./docs) directory.
-
----
-
-Built as a hands-on frontend and full-stack engineering project.
+- [Architecture](docs/architecture.md): structure, boundaries and key design decisions
+- [Data model](docs/data-model.md): current data and the planned database design
