@@ -12,6 +12,8 @@
   --color-canvas: #dfe6dc;
   --color-line: #cfd8cc;
   --color-accent: #ffd23f;
+  --color-marker-item: #1b7a3d;
+  --color-marker-group: #6a3fb5;
 
   color-scheme: light;
 }

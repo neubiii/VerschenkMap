@@ -9,18 +9,23 @@ import {
 } from '@/features/discovery/discoveryRadius'
 
 const discoveryRadius = ref<DiscoveryRadius>(DEFAULT_DISCOVERY_RADIUS)
+const listingCount = ref<number>()
 </script>
 
 <template>
   <div class="dashboard">
     <!-- DOM order sets focus order: search before navigation matches the mobile layout, and the
       map comes last so its future focusable markers never sit between the user and the controls. -->
-    <DashboardHeader v-model:radius="discoveryRadius" class="dashboard-header" />
+    <DashboardHeader
+      v-model:radius="discoveryRadius"
+      :listing-count="listingCount"
+      class="dashboard-header"
+    />
     <AppSidebar class="dashboard-sidebar" />
 
     <main class="dashboard-map">
       <h1 class="visually-hidden">Explore free items</h1>
-      <DiscoveryMap :radius="discoveryRadius" />
+      <DiscoveryMap :radius="discoveryRadius" @listings-shown="listingCount = $event" />
     </main>
   </div>
 </template>

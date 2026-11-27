@@ -5,6 +5,11 @@ import {
   type DiscoveryRadius,
 } from '@/features/discovery/discoveryRadius'
 
+defineProps<{
+  // Undefined until the map has placed its first markers.
+  listingCount?: number
+}>()
+
 const radius = defineModel<DiscoveryRadius>('radius', { required: true })
 
 function formatRadius(meters: DiscoveryRadius) {
@@ -30,6 +35,9 @@ function formatRadius(meters: DiscoveryRadius) {
           {{ formatRadius(option) }}
         </option>
       </select>
+      <output v-if="listingCount !== undefined" class="listing-count" for="discovery-radius">
+        {{ listingCount }} demo {{ listingCount === 1 ? 'listing' : 'listings' }}
+      </output>
     </div>
   </header>
 </template>
@@ -94,12 +102,28 @@ function formatRadius(meters: DiscoveryRadius) {
   border-radius: 0.5rem;
 }
 
+.listing-count {
+  flex-shrink: 0;
+  align-self: center;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
 @media (width < 48rem) {
   .header {
     padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) 0.5rem
       max(0.75rem, env(safe-area-inset-left));
     border-top: 1px solid var(--color-line);
     border-bottom: 0;
+  }
+
+  /* Wraps to two short lines inside the existing row height instead of squeezing the search. */
+  .listing-count {
+    max-width: 4.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    white-space: normal;
   }
 }
 </style>

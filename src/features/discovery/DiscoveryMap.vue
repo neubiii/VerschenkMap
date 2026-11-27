@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import * as L from 'leaflet'
+import { GiftIcon, PackageIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import type { DiscoveryRadius } from './discoveryRadius'
+import type { Listing } from './listing'
+import { nearbySampleListings } from './sampleListings'
 
 const props = defineProps<{
   radius: DiscoveryRadius
+}>()
+
+const emit = defineEmits<{
+  listingsShown: [count: number]
 }>()
 
 // Development fallback (Mannheim city centre) shown until or unless the browser provides a
@@ -35,159 +42,114 @@ const STATUS_MESSAGES: Record<LocationStatus, string> = {
 }
 
 const container = useTemplateRef<HTMLDivElement>('container')
+const itemIcon = useTemplateRef<HTMLSpanElement>('itemIcon')
+const groupIcon = useTemplateRef<HTMLSpanElement>('groupIcon')
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
 
-// Spherical earth radius used by LatLng.distanceTo, so the clip and the distance checks agree.
-const EARTH_RADIUS = 6_371_000
-// The clip polygon joins these points on the circle with straight lines, so it stays just inside the
-// circle (by under 0.4 m at 5 km) and never beyond it.
-const BOUNDARY_POINTS = 256
 // OSM tile usage policy maximum.
 const MAX_ZOOM = 19
-const VIEW_CORNERS: L.PointTuple[] = [
-  [-1, -1],
-  [1, -1],
-  [-1, 1],
-  [1, 1],
+const MARKER_SIZE: L.PointTuple = [30, 30]
+// More than half a marker, so markers at the edge of the area stay fully visible.
+const FIT_PADDING: L.PointTuple = [24, 24]
+// Spherical earth radius used by Leaflet's distance calculations.
+const EARTH_RADIUS = 6_371_000
+const RING_POINTS = 128
+const WORLD: L.LatLngTuple[] = [
+  [90, -180],
+  [90, 180],
+  [-90, 180],
+  [-90, -180],
 ]
+const DAY = 86_400_000
 
 // Kept outside Vue reactivity: proxying Leaflet's internal objects breaks identity checks
 // and adds overhead for no benefit.
 let map: L.Map | undefined
-let tiles: L.TileLayer | undefined
-let resizeObserver: ResizeObserver | undefined
+let outsideShade: L.Polygon | undefined
+let discoveryCircle: L.Polygon | undefined
+let listingMarkers: L.LayerGroup | undefined
 let discoveryCenter = L.latLng(DEVELOPMENT_CENTER)
-let boundary: L.LatLng[] = []
-// Tiles currently in the map, so their clip can follow a new location or radius.
-const tileCoords = new Map<HTMLElement, L.Coords>()
-// Set while keepViewInside pans, so the move events of its own pan are not handled again.
-let correcting = false
 
-function circlePoints(center: L.LatLng, radius: number) {
-  const lat = (center.lat * Math.PI) / 180
-  const lng = (center.lng * Math.PI) / 180
-  const angle = radius / EARTH_RADIUS
-  return Array.from({ length: BOUNDARY_POINTS }, (_, i) => {
-    const bearing = (2 * Math.PI * i) / BOUNDARY_POINTS
-    const pointLat = Math.asin(
-      Math.sin(lat) * Math.cos(angle) + Math.cos(lat) * Math.sin(angle) * Math.cos(bearing),
-    )
-    const pointLng =
-      lng +
-      Math.atan2(
-        Math.sin(bearing) * Math.sin(angle) * Math.cos(lat),
-        Math.cos(angle) - Math.sin(lat) * Math.sin(pointLat),
-      )
-    return L.latLng((pointLat * 180) / Math.PI, (pointLng * 180) / Math.PI)
-  })
-}
+// Built with DOM APIs rather than an HTML string so listing titles are never parsed as HTML.
+// role="img" because markers cannot be selected yet; Leaflet's keyboard option would make them
+// focusable buttons that do nothing.
+function listingIcon(listing: Listing) {
+  const marker = document.createElement('span')
+  marker.setAttribute('role', 'img')
+  const icon = (listing.kind === 'item' ? itemIcon : groupIcon).value?.firstElementChild
+  if (icon) marker.append(icon.cloneNode(true))
 
-// Hides the part of a tile outside the discovery circle. The clip is in the tile's own pixels, so it
-// moves and scales with the tile through drags, zoom animations and pinches.
-function clipTile(tile: HTMLElement, coords: L.Coords) {
-  const view = map
-  if (!view || !tiles) return
-
-  const size = tiles.getTileSize()
-  const origin = coords.scaleBy(size)
-  const corners = [origin, origin.add([size.x, 0]), origin.add([0, size.y]), origin.add(size)]
-  const inside = corners.every(
-    (corner) => discoveryCenter.distanceTo(view.unproject(corner, coords.z)) <= props.radius,
-  )
-  if (inside) {
-    tile.style.clipPath = ''
-    return
+  const days = daysSince(listing.createdAt)
+  const posted = days === 0 ? 'posted today' : `posted ${days} ${days === 1 ? 'day' : 'days'} ago`
+  if (listing.kind === 'item') {
+    marker.className = 'listing-marker listing-marker-item'
+    marker.setAttribute('aria-label', `Demo item: ${listing.title}, ${posted}`)
+  } else {
+    marker.className = 'listing-marker listing-marker-group'
+    const objects = listing.count === undefined ? '' : `, ${listing.count} objects`
+    marker.setAttribute('aria-label', `Demo surprise group: ${listing.title}${objects}, ${posted}`)
+    if (listing.count !== undefined) {
+      const badge = document.createElement('span')
+      badge.className = 'listing-count-badge'
+      badge.textContent = String(listing.count)
+      marker.append(badge)
+    }
   }
-  const points = boundary.map((point) => {
-    const { x, y } = view.project(point, coords.z).subtract(origin)
-    return `${x.toFixed(2)}px ${y.toFixed(2)}px`
-  })
-  tile.style.clipPath = `polygon(${points.join()})`
+
+  const age = document.createElement('span')
+  age.className = 'listing-age'
+  age.textContent = days === 0 ? 'Today' : `${days}d ago`
+  marker.append(age)
+  return L.divIcon({ html: marker, className: '', iconSize: MARKER_SIZE })
 }
 
+// Calendar days, so a listing posted late yesterday reads "1d ago" rather than "Today". Rounded
+// because a day spanning a daylight-saving change is not exactly 24 hours.
+function daysSince(date: Date) {
+  const startOfDay = (day: Date) =>
+    new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()
+  return Math.round((startOfDay(new Date()) - startOfDay(date)) / DAY)
+}
+
+// The outline and the shading's hole share these points, so their edges always line up. Within a few
+// meters of the true circle at 5 km, far closer than any listing is placed to the edge.
+function circleRing(center: L.LatLng, radius: number) {
+  const latRadius = (radius / EARTH_RADIUS) * (180 / Math.PI)
+  const lngRadius = latRadius / Math.cos((center.lat * Math.PI) / 180)
+  return Array.from({ length: RING_POINTS }, (_, i) => {
+    const angle = (2 * Math.PI * i) / RING_POINTS
+    return L.latLng(
+      center.lat + latRadius * Math.cos(angle),
+      center.lng + lngRadius * Math.sin(angle),
+    )
+  })
+}
+
+function showListings() {
+  if (!listingMarkers) return
+  listingMarkers.clearLayers()
+  const listings = nearbySampleListings(discoveryCenter, props.radius)
+  for (const listing of listings) {
+    L.marker(listing.position, {
+      icon: listingIcon(listing),
+      interactive: false,
+      keyboard: false,
+    }).addTo(listingMarkers)
+  }
+  emit('listingsShown', listings.length)
+}
+
+// Runs only for a new location or radius, never after the user pans or zooms, so manual
+// exploration is not undone.
 function setDiscoveryArea(center: L.LatLng) {
+  if (!map || !outsideShade || !discoveryCircle) return
   discoveryCenter = center
-  boundary = circlePoints(center, props.radius)
-  tileCoords.forEach((coords, tile) => clipTile(tile, coords))
-  showView(center, lowestFittingZoom(center, MAX_ZOOM))
-}
-
-// Whether the whole map view, centred on `center` at `zoom` and enlarged by `margin` pixels on each
-// side, lies inside the clip polygon. Checking the corners is enough because the circle is convex.
-function viewFits(center: L.LatLng, zoom: number, margin = 0) {
-  const view = map
-  if (!view) return false
-
-  const half = view.getSize().divideBy(2).add([margin, margin])
-  const point = view.project(center, zoom)
-  const limit = props.radius * Math.cos(Math.PI / BOUNDARY_POINTS)
-  return VIEW_CORNERS.every(([x, y]) => {
-    const corner = view.unproject(point.add([x * half.x, y * half.y]), zoom)
-    return discoveryCenter.distanceTo(corner) <= limit
-  })
-}
-
-function lowestFittingZoom(center: L.LatLng, zoom: number) {
-  while (zoom > 0 && viewFits(center, zoom - 1)) zoom--
-  return zoom
-}
-
-// The point nearest `center` on its line to the discovery centre at which the view fits. The 1 px
-// margin absorbs panBy's rounding to whole pixels.
-function fittingCenter(center: L.LatLng, zoom: number) {
-  const view = map
-  if (!view || viewFits(center, zoom)) return center
-
-  const from = view.project(discoveryCenter, zoom)
-  const offset = view.project(center, zoom).subtract(from)
-  let inside = 0
-  let outside = 1
-  for (let i = 0; i < 20; i++) {
-    const t = (inside + outside) / 2
-    if (viewFits(view.unproject(from.add(offset.multiplyBy(t)), zoom), zoom, 1)) inside = t
-    else outside = t
-  }
-  return view.unproject(from.add(offset.multiplyBy(inside)), zoom)
-}
-
-// Pulls the view back inside the circle when a drag, fling or keyboard pan takes it outside. Leaflet
-// fires 'move' in the same task that moved the map, so the browser never paints the overshoot.
-function keepViewInside() {
-  const view = map
-  // A resize can briefly leave the map too large for its zoom; onResize handles that.
-  if (!view || correcting || !viewFits(discoveryCenter, view.getZoom())) return
-
-  const zoom = view.getZoom()
-  const center = view.getCenter()
-  const target = view.project(fittingCenter(center, zoom), zoom)
-  let offset = target.subtract(view.project(center, zoom)).round()
-  const size = view.getSize()
-  correcting = true
-  // panBy resets the whole view for offsets larger than the map, which would break an ongoing drag.
-  while (offset.x || offset.y) {
-    const step = L.point(
-      Math.max(-size.x, Math.min(size.x, offset.x)),
-      Math.max(-size.y, Math.min(size.y, offset.y)),
-    )
-    view.panBy(step, { animate: false, noMoveStart: true })
-    offset = offset.subtract(step)
-  }
-  correcting = false
-}
-
-// Zooming is anchored on the view centre, so the view can zoom out only as far as it still fits around
-// that centre. Further out needs a move towards the discovery centre first.
-function limitZoomOut() {
-  if (map) map.setMinZoom(lowestFittingZoom(map.getCenter(), map.getZoom()))
-}
-
-// Moves the view without animation. minZoom is lowered first because setView clamps to it; it then
-// follows the new view on moveend.
-function showView(center: L.LatLng, zoom: number) {
-  if (!map) return
-  map.setMinZoom(Math.min(zoom, map.getMinZoom()))
-  map.setView(center, zoom, { animate: false })
+  const ring = circleRing(center, props.radius)
+  outsideShade.setLatLngs([WORLD, ring])
+  discoveryCircle.setLatLngs(ring)
+  showListings()
+  map.fitBounds(center.toBounds(props.radius * 2), { padding: FIT_PADDING })
 }
 
 function showDiscoveryArea(position: GeolocationPosition) {
@@ -206,14 +168,6 @@ function showLocationError(error: GeolocationPositionError) {
   else status.value = 'unavailable'
 }
 
-// A larger map may no longer fit: zoom in only as far as needed and move the view straight towards
-// the discovery centre until it fits again. Otherwise the current view is kept.
-function onResize() {
-  if (!map) return
-  const zoom = Math.max(map.getZoom(), lowestFittingZoom(discoveryCenter, MAX_ZOOM))
-  showView(fittingCenter(map.getCenter(), zoom), zoom)
-}
-
 watch(
   () => props.radius,
   () => setDiscoveryArea(discoveryCenter),
@@ -222,36 +176,26 @@ watch(
 onMounted(() => {
   if (!container.value) return
 
-  // Zoom anchored on the centre (see limitZoomOut), and a hard stop instead of a bounce when a pinch
-  // reaches minZoom.
-  map = L.map(container.value, {
-    scrollWheelZoom: 'center',
-    doubleClickZoom: 'center',
-    touchZoom: 'center',
-    bounceAtZoomLimits: false,
-    trackResize: false,
-  })
-  map.on({ move: keepViewInside, moveend: limitZoomOut, resize: onResize })
-  setDiscoveryArea(discoveryCenter)
-  // Replaces Leaflet's window resize tracking, which waits for the next frame and so lets the browser
-  // paint one unrestricted frame first. ResizeObserver runs after layout but before paint.
-  resizeObserver = new ResizeObserver(() => map?.invalidateSize())
-  resizeObserver.observe(container.value)
-
+  map = L.map(container.value)
   // OSM tile usage policy: single host without subdomains, max zoom 19, visible attribution.
-  // tileloadstart fires before the new tile is painted, so no unclipped frame is ever shown.
-  tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: MAX_ZOOM,
     attribution:
       '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  })
-    .on('tileloadstart', ({ tile, coords }) => {
-      tileCoords.set(tile, coords)
-      clipTile(tile, coords)
-    })
-    .on('tileunload', ({ tile }) => tileCoords.delete(tile))
-  // Added only after `tiles` is assigned: the first tiles are created synchronously by addTo.
-  tiles.addTo(map)
+  }).addTo(map)
+  // Non-interactive, so drags and zooms pass through both layers to the map.
+  outsideShade = L.polygon([], {
+    interactive: false,
+    stroke: false,
+    className: 'discovery-shade',
+  }).addTo(map)
+  discoveryCircle = L.polygon([], {
+    interactive: false,
+    fill: false,
+    className: 'discovery-circle',
+  }).addTo(map)
+  listingMarkers = L.layerGroup().addTo(map)
+  setDiscoveryArea(discoveryCenter)
 
   if (!('geolocation' in navigator)) {
     status.value = 'unsupported'
@@ -265,16 +209,22 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
   map?.remove()
   map = undefined
-  tiles = undefined
+  outsideShade = undefined
+  discoveryCircle = undefined
+  listingMarkers = undefined
 })
 </script>
 
 <template>
   <div class="discovery">
     <div ref="container" class="discovery-map" role="region" aria-label="Map"></div>
+    <!-- Cloned into markers, which Leaflet creates outside Vue's rendering. -->
+    <span hidden>
+      <span ref="itemIcon"><PackageIcon :size="16" aria-hidden="true" /></span>
+      <span ref="groupIcon"><GiftIcon :size="16" aria-hidden="true" /></span>
+    </span>
     <!-- Always rendered so screen readers announce status changes; once located there is no
       fallback to point out, so the text stays available only to assistive tech. -->
     <p role="status" :class="status === 'located' ? 'visually-hidden' : 'location-notice'">
@@ -293,6 +243,103 @@ onBeforeUnmount(() => {
 .discovery-map {
   isolation: isolate;
   background: var(--color-canvas);
+}
+
+/* CSS overrides the SVG attributes Leaflet sets, so these layers can use the colour tokens. */
+.discovery-map :deep(.discovery-shade) {
+  fill: var(--color-muted);
+  fill-opacity: 0.2;
+}
+
+.discovery-map :deep(.discovery-circle) {
+  stroke: var(--color-marker-item);
+  stroke-opacity: 0.6;
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+}
+
+/* Leaflet creates marker elements outside this template, so they need :deep(). Shape, icon and
+   colour tell items (circle) from surprise groups (square). */
+.discovery-map :deep(.listing-marker) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--color-surface);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+}
+
+.discovery-map :deep(.listing-marker-item) {
+  color: var(--color-surface);
+  background: var(--color-marker-item);
+  border-radius: 50%;
+}
+
+.discovery-map :deep(.listing-marker-group) {
+  color: var(--color-surface);
+  background: var(--color-marker-group);
+  border-radius: 0.5rem;
+}
+
+/* Number of objects in the group, not a listing count. */
+.discovery-map :deep(.listing-count-badge) {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.5rem;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.1875rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1rem;
+  text-align: center;
+  color: var(--color-marker-group);
+  background: var(--color-surface);
+  border-radius: 0.5rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+/* To the right, clear of the count badge on the top-right corner. */
+.discovery-map :deep(.listing-age) {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.625rem);
+  padding: 0.0625rem 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-ink);
+  white-space: nowrap;
+  background: rgb(255 255 255 / 0.92);
+  border-radius: 0.25rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transform: translateY(-50%);
+}
+
+/* Plays when an item marker is created (on load, location or radius change), not continuously. */
+@media (prefers-reduced-motion: no-preference) {
+  .discovery-map :deep(.listing-marker-item::after) {
+    position: absolute;
+    inset: -2px;
+    content: '';
+    border: 2px solid var(--color-marker-item);
+    border-radius: 50%;
+    opacity: 0;
+    animation: listing-pulse 0.8s ease-out 2;
+  }
+}
+
+@keyframes listing-pulse {
+  from {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.8);
+  }
 }
 
 /* Top-right keeps it clear of the zoom control (top-left) and attribution (bottom-right). */
