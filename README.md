@@ -10,7 +10,7 @@ This is a learning and portfolio project, not a public product.
 
 - Map-centred dashboard: sidebar navigation (Explore, Post, Profile) and a search bar on desktop; a bottom navigation bar with the search directly above it on mobile.
 - Interactive Leaflet map with OpenStreetMap tiles, centred on the browser's location when permission is given.
-- Distance selector (1 km, 2.5 km or 5 km; 2.5 km by default) that limits map navigation to that radius around the user.
+- Distance selector (1 km, 2.5 km or 5 km; 2.5 km by default). The map frames the selected area and shows only the demo listings inside it, with a count beside the selector.
 
 Search, posting and profiles are visible in the layout but not yet functional.
 

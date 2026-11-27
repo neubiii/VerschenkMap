@@ -6,6 +6,7 @@ Nothing is persisted yet. The only data in the app is client-side:
 
 - **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
 - **Discovery centre:** the browser's location, or a Mannheim development default.
+- **Demo listings:** a fixed sample of items and surprise groups placed around the discovery centre (`src/features/discovery/sampleListings.ts`, typed by `listing.ts`). These are not real objects.
 
 ## Planned (draft, not a migration)
 
@@ -57,7 +58,7 @@ Each individual item is its own listing and pin. Items at the same coordinates a
 
 ## Geo queries
 
-`ST_DWithin` on the geography column, with the radius in meters. The circle matches the map's circular navigation limit. Points are built longitude first.
+`ST_DWithin` on the geography column, with the radius in meters. This matches the circle the map uses to choose which listings to show. Points are built longitude first.
 
 ## Open before the first migration
 
