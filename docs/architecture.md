@@ -6,12 +6,14 @@ A feature-based Vue single-page application. A managed Supabase backend and one 
 
 ```text
 src/
-  App.vue                 # renders DashboardLayout
-  components/layout/      # DashboardLayout, AppSidebar, DashboardHeader
-  features/discovery/     # DiscoveryMap, discoveryRadius
+  App.vue                 # renders the current route
+  router.ts               # Vue Router: / (Explore), /post (Post)
+  components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
+  features/discovery/     # ExploreView, DiscoveryMap, discoveryRadius, demo listings
+  features/posting/       # PostingView and its steps: photo approach, item form, draft review
 ```
 
-Feature folders (`listings/`, `surprise-groups/`, `ai-posting/`, `profiles/`, `thank-you/`) are added when they get real code, and so are Vue Router, Pinia, `api/` and `supabase/migrations/`.
+Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`surprise-groups/`, `ai-posting/`, `profiles/`, `thank-you/`) are added when they get real code, and so are Pinia, `api/` and `supabase/migrations/`.
 
 ## Planned system
 

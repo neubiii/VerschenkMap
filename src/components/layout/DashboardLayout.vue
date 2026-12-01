@@ -1,31 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
 import AppSidebar from './AppSidebar.vue'
-import DashboardHeader from './DashboardHeader.vue'
-import DiscoveryMap from '@/features/discovery/DiscoveryMap.vue'
-import {
-  DEFAULT_DISCOVERY_RADIUS,
-  type DiscoveryRadius,
-} from '@/features/discovery/discoveryRadius'
 
-const discoveryRadius = ref<DiscoveryRadius>(DEFAULT_DISCOVERY_RADIUS)
-const postingCount = ref<number>()
+defineSlots<{
+  header?: () => unknown
+  default: () => unknown
+}>()
 </script>
 
 <template>
   <div class="dashboard">
-    <!-- DOM order sets focus order: search before navigation matches the mobile layout, and the
-      map comes last so its focusable markers never sit between the user and the controls. -->
-    <DashboardHeader
-      v-model:radius="discoveryRadius"
-      :posting-count="postingCount"
-      class="dashboard-header"
-    />
+    <!-- DOM order sets focus order: a view's search header comes before navigation, matching the
+      mobile layout, and the main content comes last so map markers never sit between the user
+      and the controls. -->
+    <div v-if="$slots.header" class="dashboard-header">
+      <slot name="header" />
+    </div>
     <AppSidebar class="dashboard-sidebar" />
 
-    <main class="dashboard-map">
-      <h1 class="visually-hidden">Explore free items</h1>
-      <DiscoveryMap :radius="discoveryRadius" @postings-shown="postingCount = $event" />
+    <main class="dashboard-main">
+      <slot />
     </main>
   </div>
 </template>
@@ -37,7 +30,7 @@ const postingCount = ref<number>()
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     'sidebar header'
-    'sidebar map';
+    'sidebar main';
   height: 100dvh;
 }
 
@@ -49,13 +42,10 @@ const postingCount = ref<number>()
   grid-area: header;
 }
 
-/* Safe-area padding on the edges that touch the screen keeps the map's corner controls and
-   attribution clear of notches and the home indicator. On desktop a small right gutter keeps the
-   map off the window edge; mobile keeps the full width for the map. */
-.dashboard-map {
-  grid-area: map;
+.dashboard-main {
+  grid-area: main;
   display: grid;
-  padding: 0 calc(1rem + env(safe-area-inset-right)) env(safe-area-inset-bottom) 0;
+  overflow-y: auto;
   background: var(--color-canvas);
 }
 
@@ -64,13 +54,9 @@ const postingCount = ref<number>()
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto auto;
     grid-template-areas:
-      'map'
+      'main'
       'header'
       'sidebar';
-  }
-
-  .dashboard-map {
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
 }
 </style>
