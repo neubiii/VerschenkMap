@@ -17,7 +17,7 @@ function offset(center: LatLng, north: number, east: number): LatLngLiteral {
 }
 
 // Demo data, not real objects or people: poster names are German placeholder names, and postings
-// without one stand for posters who hid their identity. Erika Mustermann's two postings stay
+// without one stand for posters who hid their identity. Max Mustermann's two postings stay
 // separate: postings are never merged by poster name or position. Positions are offsets in meters
 // from the discovery centre and posting times are relative to now, so the samples look current
 // around the user's location and around the Mannheim fallback alike. Stands in for the planned
@@ -29,7 +29,6 @@ export function nearbySamplePostings(center: LatLng, radius: DiscoveryRadius): P
   const postings: Posting[] = [
     {
       id: 'demo-1',
-      kind: 'items',
       items: [
         { id: 'demo-1a', title: 'Bookshelf' },
         { id: 'demo-1b', title: 'Floor lamp' },
@@ -41,30 +40,18 @@ export function nearbySamplePostings(center: LatLng, radius: DiscoveryRadius): P
     },
     {
       id: 'demo-2',
-      kind: 'items',
       items: [{ id: 'demo-2a', title: "Children's bike" }],
       position: at(-420, 310),
       createdAt: daysAgo(1),
     },
     {
-      id: 'demo-3',
-      kind: 'surprise_group',
-      title: 'Box of kitchenware',
-      posterName: 'Familie Beispiel',
-      count: 12,
-      position: at(520, 480),
-      createdAt: daysAgo(2),
-    },
-    {
       id: 'demo-4',
-      kind: 'items',
       items: [{ id: 'demo-4a', title: 'Desk lamp' }],
       position: at(-150, -760),
       createdAt: daysAgo(3),
     },
     {
       id: 'demo-5',
-      kind: 'items',
       items: [{ id: 'demo-5a', title: 'Armchair' }],
       posterName: 'Max Mustermann',
       position: at(1100, 600),
@@ -72,7 +59,6 @@ export function nearbySamplePostings(center: LatLng, radius: DiscoveryRadius): P
     },
     {
       id: 'demo-6',
-      kind: 'items',
       items: [
         { id: 'demo-6a', title: 'Kitchen table' },
         { id: 'demo-6b', title: 'Two kitchen chairs' },
@@ -81,39 +67,20 @@ export function nearbySamplePostings(center: LatLng, radius: DiscoveryRadius): P
       createdAt: daysAgo(4),
     },
     {
-      id: 'demo-7',
-      kind: 'surprise_group',
-      title: "Toys and children's books",
-      posterName: 'Erika Mustermann',
-      count: 20,
-      position: at(-700, 1700),
-      createdAt: daysAgo(1),
-    },
-    {
       id: 'demo-8',
-      kind: 'items',
       items: [{ id: 'demo-8a', title: 'Potted houseplants' }],
       position: at(1600, -1300),
       createdAt: daysAgo(6),
     },
     {
       id: 'demo-9',
-      kind: 'items',
       items: [{ id: 'demo-9a', title: 'Wooden desk' }],
       posterName: 'Max Mustermann',
       position: at(2400, 1800),
       createdAt: daysAgo(2),
     },
     {
-      id: 'demo-10',
-      kind: 'surprise_group',
-      title: 'Moving-out leftovers',
-      position: at(-3200, -1500),
-      createdAt: daysAgo(0),
-    },
-    {
       id: 'demo-11',
-      kind: 'items',
       items: [{ id: 'demo-11a', title: 'Box of novels' }],
       posterName: 'Familie Beispiel',
       position: at(-900, 4200),
@@ -121,7 +88,6 @@ export function nearbySamplePostings(center: LatLng, radius: DiscoveryRadius): P
     },
     {
       id: 'demo-12',
-      kind: 'items',
       items: [{ id: 'demo-12a', title: 'Garden chairs' }],
       position: at(3800, -2400),
       createdAt: daysAgo(3),

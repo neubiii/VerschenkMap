@@ -14,7 +14,7 @@ src/
   features/posting/       # PostingView and its steps: photo approach, items, pickup location, review
 ```
 
-Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`surprise-groups/`, `ai-posting/`, `profiles/`, `thank-you/`) are added when they get real code, and so are Pinia, `api/` and `supabase/migrations/`.
+Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `profiles/`, `thank-you/`) are added when they get real code, and so are Pinia, `api/` and `supabase/migrations/`.
 
 ## Planned system
 
@@ -43,7 +43,7 @@ Data flow: component → composable (only when useful) → typed data function �
 - **Leaflet** is used directly, without a Vue wrapper. Map objects are kept outside Vue reactivity, because proxying them breaks Leaflet's internals.
 - **Location:** the native Geolocation API is called once, at low accuracy. Until the browser provides a location, or if it never does, the map shows Mannheim, labelled as a development default. The real fallback behaviour is still undecided.
 - **Discovery area:** the radius filters listings; it does not restrict navigation. On load, on a new location and on a radius change, `fitBounds` frames the whole area, which a non-interactive `L.circle` marks. Leaflet's default dragging and zooming are unchanged, and user pans and zooms never trigger a refit.
-- **Demo listings:** `sampleListings.ts` returns only postings inside the radius. The map draws one `divIcon` marker per posting and reports the number of listings (each known item, plus each surprise group once), which the header shows.
+- **Demo listings:** `sampleListings.ts` returns only postings inside the radius. The map draws one `divIcon` marker per posting, however many items it holds, and reports the number of postings shown, which the header displays.
 - **Tiles:** standard OpenStreetMap tiles follow the OSM usage policy (single host, maximum zoom 19, visible attribution). They are fine for development only; a provider for a public demo is still open.
 
 ## Planned flows and constraints

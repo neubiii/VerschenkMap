@@ -6,7 +6,6 @@ import {
   BookmarkIcon,
   ClockIcon,
   ExternalLinkIcon,
-  GiftIcon,
   MapPinIcon,
   PackageIcon,
   UserIcon,
@@ -48,7 +47,7 @@ const STATUS_MESSAGES: Record<LocationStatus, string> = {
   timeout: `Finding your location took too long. ${FALLBACK_NOTE}`,
 }
 
-type IconName = 'item' | 'group' | 'age' | 'distance' | 'poster' | 'save' | 'saved' | 'external'
+type IconName = 'item' | 'age' | 'distance' | 'poster' | 'save' | 'saved' | 'external'
 
 const container = useTemplateRef<HTMLDivElement>('container')
 const icons = useTemplateRef<HTMLSpanElement>('icons')
@@ -110,19 +109,8 @@ function icon(name: IconName) {
 // poster names are never parsed as HTML.
 function listingIcon(posting: Posting) {
   const marker = document.createElement('span')
-  marker.append(icon(posting.kind === 'items' ? 'item' : 'group'))
-
-  if (posting.kind === 'items') {
-    marker.className = 'listing-marker listing-marker-item'
-  } else {
-    marker.className = 'listing-marker listing-marker-group'
-    if (posting.count !== undefined) {
-      const badge = document.createElement('span')
-      badge.className = 'listing-count-badge'
-      badge.textContent = String(posting.count)
-      marker.append(badge)
-    }
-  }
+  marker.className = 'listing-marker'
+  marker.append(icon('item'))
 
   const days = daysSince(posting.createdAt)
   const age = document.createElement('span')
@@ -140,9 +128,6 @@ function listingIcon(posting: Posting) {
 
 function markerLabel(posting: Posting) {
   const posted = `posted ${postingAge(posting.createdAt)}`
-  if (posting.kind === 'surprise_group') {
-    return `Demo surprise group: ${posting.title}${countText(posting.count, ', ')}, ${posted}`
-  }
   const [item, ...others] = posting.items
   if (others.length === 0) return `Demo item: ${item.title}, ${posted}`
   return `Demo items, ${itemCountText(posting.items.length)}: ${itemNames(posting.items)}, ${posted}`
@@ -154,18 +139,12 @@ function itemNames(items: ListingItem[]) {
 
 // Also the selected preview's accessible name.
 function previewTitle(posting: Posting) {
-  if (posting.kind === 'surprise_group') return posting.title
   const [item, ...others] = posting.items
   return others.length === 0 ? item.title : itemCountText(posting.items.length)
 }
 
 function itemCountText(count: number) {
   return `${count} ${count === 1 ? 'item' : 'items'}`
-}
-
-function countText(count: number | undefined, prefix = '') {
-  if (count === undefined) return ''
-  return `${prefix}${count} ${count === 1 ? 'object' : 'objects'}`
 }
 
 function postingAge(date: Date) {
@@ -191,20 +170,15 @@ function listingPreview(posting: Posting) {
   preview.className = 'listing-preview'
 
   const type = document.createElement('p')
-  if (posting.kind === 'items') {
-    type.className = 'listing-preview-type listing-preview-type-item'
-    type.textContent = posting.items.length === 1 ? 'Demo item' : 'Demo items'
-  } else {
-    type.className = 'listing-preview-type listing-preview-type-group'
-    type.textContent = 'Demo surprise group'
-  }
+  type.className = 'listing-preview-type'
+  type.textContent = posting.items.length === 1 ? 'Demo item' : 'Demo items'
 
   const title = document.createElement('h2')
   title.className = 'listing-preview-title'
   title.textContent = previewTitle(posting)
   preview.append(type, title)
 
-  if (posting.kind === 'items' && posting.items.length > 1) {
+  if (posting.items.length > 1) {
     const names = document.createElement('ul')
     names.className = 'listing-preview-items'
     for (const item of posting.items) {
@@ -215,20 +189,8 @@ function listingPreview(posting: Posting) {
     preview.append(names)
   }
 
-  // Only the count the poster gave; a surprise group's contents are unknown.
-  if (posting.kind === 'surprise_group') {
-    const count = document.createElement('p')
-    count.className = 'listing-preview-count'
-    count.textContent = surpriseCountText(posting.count)
-    preview.append(count)
-  }
-
   preview.append(postingFacts(posting), postingActions(posting))
   return preview
-}
-
-function surpriseCountText(count: number | undefined) {
-  return count === undefined ? 'Count unknown' : countText(count)
 }
 
 function postingFacts(posting: Posting) {
@@ -297,13 +259,8 @@ function hoverCard(posting: Posting) {
   const card = document.createElement('div')
   card.className = 'listing-card'
   const summary = document.createElement('p')
-  if (posting.kind === 'items') {
-    summary.className = 'listing-card-summary listing-preview-type-item'
-    summary.textContent = itemCountText(posting.items.length)
-  } else {
-    summary.className = 'listing-card-summary listing-preview-type-group'
-    summary.textContent = `Surprise group · ${surpriseCountText(posting.count)}`
-  }
+  summary.className = 'listing-card-summary'
+  summary.textContent = itemCountText(posting.items.length)
   card.append(summary, postingFacts(posting))
   return card
 }
@@ -495,7 +452,6 @@ onBeforeUnmount(() => {
     <!-- Cloned into markers and previews, which Leaflet creates outside Vue's rendering. -->
     <span ref="icons" hidden>
       <PackageIcon data-icon="item" :size="16" aria-hidden="true" />
-      <GiftIcon data-icon="group" :size="16" aria-hidden="true" />
       <ClockIcon data-icon="age" :size="14" aria-hidden="true" />
       <MapPinIcon data-icon="distance" :size="14" aria-hidden="true" />
       <UserIcon data-icon="poster" :size="14" aria-hidden="true" />
@@ -546,14 +502,16 @@ onBeforeUnmount(() => {
   margin: calc(var(--marker-size) / -2) 0 0 calc(var(--marker-size) / -2);
 }
 
-/* Shape, icon and colour tell items (circle) from surprise groups (square). */
 .discovery-map :deep(.listing-marker) {
   position: relative;
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
+  color: var(--color-surface);
+  background: var(--color-marker-item);
   border: 2px solid var(--color-surface);
+  border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
 }
 
@@ -562,37 +520,7 @@ onBeforeUnmount(() => {
   height: 53%;
 }
 
-.discovery-map :deep(.listing-marker-item) {
-  color: var(--color-surface);
-  background: var(--color-marker-item);
-  border-radius: 50%;
-}
-
-.discovery-map :deep(.listing-marker-group) {
-  color: var(--color-surface);
-  background: var(--color-marker-group);
-  border-radius: 0.5rem;
-}
-
-/* Number of objects in the group, not a listing count. */
-.discovery-map :deep(.listing-count-badge) {
-  position: absolute;
-  top: -0.5rem;
-  right: -0.5rem;
-  min-width: 1rem;
-  height: 1rem;
-  padding: 0 0.1875rem;
-  font-size: 0.625rem;
-  font-weight: 700;
-  line-height: 1rem;
-  text-align: center;
-  color: var(--color-marker-group);
-  background: var(--color-surface);
-  border-radius: 0.5rem;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
-}
-
-/* To the right, clear of the count badge on the top-right corner. */
+/* To the right of the marker, so it never covers the icon. */
 .discovery-map :deep(.listing-age) {
   position: absolute;
   top: 50%;
@@ -621,6 +549,7 @@ onBeforeUnmount(() => {
   margin: 0 0 0.25rem;
   font-size: 0.875rem;
   font-weight: 700;
+  color: var(--color-marker-item);
 }
 
 .discovery-map :deep(.listing-facts) {
@@ -655,14 +584,7 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 0.75rem;
   font-weight: 700;
-}
-
-.discovery-map :deep(.listing-preview-type-item) {
   color: var(--color-marker-item);
-}
-
-.discovery-map :deep(.listing-preview-type-group) {
-  color: var(--color-marker-group);
 }
 
 .discovery-map :deep(.listing-preview-title) {
@@ -674,11 +596,6 @@ onBeforeUnmount(() => {
 .discovery-map :deep(.listing-preview-items) {
   margin: 0 0 0.5rem;
   padding-left: 1.125rem;
-}
-
-.discovery-map :deep(.listing-preview-count) {
-  margin: 0 0 0.5rem;
-  font-weight: 600;
 }
 
 .discovery-map :deep(.listing-preview .listing-facts) {
@@ -763,9 +680,9 @@ onBeforeUnmount(() => {
   border-radius: 0.5rem;
 }
 
-/* Plays when an item marker is created (on load, location or radius change), not continuously. */
+/* Plays when a marker is created (on load, location or radius change), not continuously. */
 @media (prefers-reduced-motion: no-preference) {
-  .discovery-map :deep(.listing-marker-item::after) {
+  .discovery-map :deep(.listing-marker::after) {
     position: absolute;
     inset: -2px;
     content: '';

@@ -18,7 +18,6 @@ Search, posting and profiles are visible in the layout but not yet functional.
 
 - Search and filter available items, including by distance.
 - Post individual items, or upload one photo and let AI suggest an entry for each object in it.
-- Post a "surprise group" by giving only a count instead of describing every object.
 - Choose whether to show your identity on a post.
 - Mark an item as taken so it disappears from the map, and optionally send the giver a thank-you message.
 
