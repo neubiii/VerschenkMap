@@ -34,7 +34,7 @@ auth.users 1 ── 0..1 profiles
 | `status` | `available` or `taken` |
 | `created_at`, `taken_at`, `taken_by` | `taken_by` depends on the account model |
 
-Each individual item is its own listing and pin. Items at the same coordinates are not merged into one "drop".
+Each individual item is its own listing. Items one poster publishes together at one pickup location form a posting that shares the location, poster and posting time and is drawn as one pin. Listings are never grouped just because they share coordinates or a display name. A surprise group is a single listing of unspecified objects and is never split into items.
 
 **`thank_you_messages`:** `id`, `listing_id`, `sender_id` (nullable), `message` and `created_at`. These are one-way messages. The recipient is derived from the listing owner in the database and is not exposed to the sender.
 
@@ -63,6 +63,7 @@ Each individual item is its own listing and pin. Items at the same coordinates a
 ## Open before the first migration
 
 - Which actions require an account.
+- How postings are stored, for example a `postings` table holding the shared location and poster.
 - Photo rules: one or more per item; shared photo or crops for AI items.
 - Categories and filter fields.
 - What "taken" means for a surprise group.
