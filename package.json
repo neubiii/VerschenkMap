@@ -16,7 +16,8 @@
   "dependencies": {
     "@lucide/vue": "^1.70.0",
     "leaflet": "^1.9.4",
-    "vue": "^3.5.42"
+    "vue": "^3.5.42",
+    "vue-router": "^5.6.0"
   },
   "devDependencies": {
     "@tsconfig/node24": "^24.0.5",

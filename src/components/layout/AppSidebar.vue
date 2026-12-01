@@ -14,16 +14,16 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
     <nav class="sidebar-nav" aria-label="Main">
       <ul class="nav-list">
         <li>
-          <span class="nav-item" aria-current="page">
+          <RouterLink class="nav-item" :to="{ name: 'explore' }">
             <MapIcon class="nav-icon" :size="20" aria-hidden="true" />
             <span class="nav-label">Explore</span>
-          </span>
+          </RouterLink>
         </li>
         <li>
-          <button class="nav-item" type="button" disabled>
+          <RouterLink class="nav-item" :to="{ name: 'post' }">
             <SquarePlusIcon class="nav-icon" :size="20" aria-hidden="true" />
             <span class="nav-label">Post</span>
-          </button>
+          </RouterLink>
         </li>
       </ul>
 
@@ -103,10 +103,16 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
   color: inherit;
   text-align: left;
   background: none;
+  text-decoration: none;
   border: 0;
   border-radius: 0.5rem;
 }
 
+.nav-item:any-link:not([aria-current='page']):hover {
+  background: rgb(255 255 255 / 0.6);
+}
+
+/* RouterLink sets aria-current on the link to the current view. */
 .nav-item[aria-current='page'] {
   font-weight: 600;
   background: var(--color-surface);

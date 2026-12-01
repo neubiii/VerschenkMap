@@ -6,7 +6,7 @@ Nothing is persisted yet. The only data in the app is client-side:
 
 - **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
 - **Discovery centre:** the browser's location, or a Mannheim development default.
-- **Demo listings:** a fixed sample of items and surprise groups placed around the discovery centre (`src/features/discovery/sampleListings.ts`, typed by `listing.ts`). These are not real objects.
+- **Demo listings:** a fixed sample of postings, each with one or more items, placed around the discovery centre (`src/features/discovery/sampleListings.ts`, typed by `listing.ts`). These are not real objects.
 
 ## Planned (draft, not a migration)
 
@@ -19,22 +19,20 @@ auth.users 1 ── 0..1 profiles
 
 **`profiles`:** `user_id` (PK, FK to `auth.users`) and `display_name` (nullable). Public identity fields only: no email, phone or address.
 
-**`listings`:** one table for both individual items and surprise groups.
+**`listings`:** one row per individual item.
 
 | Column | Notes |
 |---|---|
 | `id` | UUID |
-| `kind` | `item` or `surprise_group` |
 | `owner_id` | FK to `auth.users`; never exposed for hidden donors |
-| `title`, `description`, `category` | Title required for items |
-| `surprise_count` | Positive integer for groups, null for items |
+| `title`, `description`, `category` | Title required |
 | `location` | `geography(Point, 4326)` with a GiST index |
 | `image_path` | Storage path; several AI-identified items may share one photo |
 | `show_identity` | Donor's choice per listing |
 | `status` | `available` or `taken` |
 | `created_at`, `taken_at`, `taken_by` | `taken_by` depends on the account model |
 
-Each individual item is its own listing. Items one poster publishes together at one pickup location form a posting that shares the location, poster and posting time and is drawn as one pin. Listings are never grouped just because they share coordinates or a display name. A surprise group is a single listing of unspecified objects and is never split into items.
+Each individual item is its own listing. Items one poster publishes together at one pickup location form a posting that shares the location, poster and posting time and is drawn as one pin. Listings are never grouped just because they share coordinates or a display name.
 
 **`thank_you_messages`:** `id`, `listing_id`, `sender_id` (nullable), `message` and `created_at`. These are one-way messages. The recipient is derived from the listing owner in the database and is not exposed to the sender.
 
@@ -66,7 +64,6 @@ Each individual item is its own listing. Items one poster publishes together at 
 - How postings are stored, for example a `postings` table holding the shared location and poster.
 - Photo rules: one or more per item; shared photo or crops for AI items.
 - Categories and filter fields.
-- What "taken" means for a surprise group.
 - Thank-you message format, and how givers see their messages.
 
 ## References
