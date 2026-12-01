@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import type { LatLngLiteral } from 'leaflet'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import DraftReview from './DraftReview.vue'
 import PhotoApproachChoice from './PhotoApproachChoice.vue'
+import PickupLocationPicker from './PickupLocationPicker.vue'
 import PostingForm from './PostingForm.vue'
 import { createDraftItem, type DraftItem, type PhotoApproach } from './postingDraft'
 // Loaded here because every posting step renders only inside this view.
 import './posting.css'
 
-type Step = 'choose' | 'edit' | 'review'
+type Step = 'choose' | 'edit' | 'location' | 'review'
 
 const STEP_HEADINGS: Record<Step, string> = {
   choose: 'Post free items',
   edit: 'Describe your items',
+  location: 'Choose a pickup location',
   review: 'Review your draft',
 }
 
@@ -23,6 +26,7 @@ const approach = ref<PhotoApproach>()
 const items = ref<DraftItem[]>([createDraftItem()])
 const groupPhoto = shallowRef<File>()
 const showIdentity = ref(false)
+const pickupLocation = ref<LatLngLiteral>()
 const step = ref<Step>('choose')
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 
@@ -46,7 +50,7 @@ function chooseApproach(next: PhotoApproach) {
       <h1 ref="heading" class="posting-title" tabindex="-1">{{ STEP_HEADINGS[step] }}</h1>
       <p class="draft-notice">
         <strong>Local draft.</strong> It stays on this page only: it isn't published, saved to a
-        server or shown on the map, and leaving or reloading the page discards it.
+        server or shown on the Explore map, and leaving or reloading the page discards it.
       </p>
 
       <PhotoApproachChoice v-if="step === 'choose'" :current="approach" @choose="chooseApproach" />
@@ -57,15 +61,23 @@ function chooseApproach(next: PhotoApproach) {
         v-model:show-identity="showIdentity"
         :approach="approach"
         @change-approach="showStep('choose')"
+        @next="showStep('location')"
+      />
+      <PickupLocationPicker
+        v-else-if="step === 'location'"
+        v-model="pickupLocation"
+        @back="showStep('edit')"
         @review="showStep('review')"
       />
       <DraftReview
-        v-else-if="approach"
+        v-else-if="approach && pickupLocation"
         :approach="approach"
         :items="items"
         :group-photo="groupPhoto"
+        :pickup-location="pickupLocation"
         :show-identity="showIdentity"
         @edit="showStep('edit')"
+        @edit-location="showStep('location')"
       />
     </div>
   </DashboardLayout>

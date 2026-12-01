@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { PencilIcon } from '@lucide/vue'
+import type { LatLngLiteral } from 'leaflet'
+import { MapPinIcon, PencilIcon } from '@lucide/vue'
 import PhotoPreview from './PhotoPreview.vue'
-import type { DraftItem, PhotoApproach } from './postingDraft'
+import { formatCoordinates, type DraftItem, type PhotoApproach } from './postingDraft'
 
 defineProps<{
   approach: PhotoApproach
   items: DraftItem[]
   groupPhoto?: File
+  pickupLocation: LatLngLiteral
   showIdentity: boolean
 }>()
 
 defineEmits<{
   edit: []
+  editLocation: []
 }>()
 </script>
 
@@ -48,6 +51,16 @@ defineEmits<{
           </div>
         </li>
       </ol>
+    </section>
+
+    <section class="panel" aria-labelledby="review-location-heading">
+      <h2 id="review-location-heading" class="panel-title">Pickup location</h2>
+      <p class="review-location">{{ formatCoordinates(pickupLocation) }}</p>
+      <p class="hint">Map coordinates you chose, not a checked street address.</p>
+      <button class="button change-location" type="button" @click="$emit('editLocation')">
+        <MapPinIcon :size="18" aria-hidden="true" />
+        Change pickup location
+      </button>
     </section>
 
     <section class="panel" aria-labelledby="review-identity-heading">
@@ -130,8 +143,13 @@ defineEmits<{
   overflow-wrap: anywhere;
 }
 
+.review-location,
 .review-identity {
   margin: 0;
+}
+
+.change-location {
+  margin-top: 0.75rem;
 }
 
 .review-actions {

@@ -12,6 +12,7 @@ import {
   UserIcon,
 } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
+import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
 import type { DiscoveryRadius } from './discoveryRadius'
 import type { ListingItem, Posting } from './listing'
 import { nearbySamplePostings } from './sampleListings'
@@ -24,10 +25,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   postingsShown: [count: number]
 }>()
-
-// Development fallback (Mannheim city centre) shown until or unless the browser provides a
-// location. It is never the user's location, and the notice says so.
-const DEVELOPMENT_CENTER: L.LatLngTuple = [49.4875, 8.466]
 
 // Coarse positioning is enough for a discovery area of a few kilometres and resolves faster than
 // GPS. A position up to five minutes old is still useful at this scale. The timeout only counts
@@ -58,8 +55,6 @@ const icons = useTemplateRef<HTMLSpanElement>('icons')
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
 
-// OSM tile usage policy maximum.
-const MAX_ZOOM = 19
 const POPUP_OPTIONS: L.PopupOptions = { className: 'listing-popup', minWidth: 240, maxWidth: 260 }
 // More than half a marker, so markers at the edge of the area stay fully visible.
 const FIT_PADDING: L.PointTuple = [24, 24]
@@ -440,12 +435,7 @@ onMounted(() => {
   if (!container.value) return
 
   map = L.map(container.value)
-  // OSM tile usage policy: single host without subdomains, max zoom 19, visible attribution.
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: MAX_ZOOM,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(map)
+  addOsmTiles(map)
   // Non-interactive, so drags and zooms pass through both layers to the map.
   outsideShade = L.polygon([], {
     interactive: false,

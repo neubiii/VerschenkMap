@@ -18,14 +18,14 @@ defineProps<{
 
 const emit = defineEmits<{
   changeApproach: []
-  review: []
+  next: []
 }>()
 
 const items = defineModel<DraftItem[]>('items', { required: true })
 const groupPhoto = defineModel<File>('groupPhoto')
 const showIdentity = defineModel<boolean>('showIdentity', { required: true })
 
-// Missing titles are only flagged after a review attempt, not while the user is still typing.
+// Missing titles are only flagged after trying to continue, not while the user is still typing.
 const triedReview = ref(false)
 
 const titleId = (item: DraftItem) => `item-title-${item.id}`
@@ -55,21 +55,21 @@ async function removeItem(index: number) {
   focusTitle(items.value[Math.min(index, items.value.length - 1)])
 }
 
-function review() {
+function next() {
   triedReview.value = true
   const untitled = items.value.find((item) => !hasTitle(item))
   if (untitled) {
     focusTitle(untitled)
     return
   }
-  emit('review')
+  emit('next')
 }
 </script>
 
 <template>
-  <!-- novalidate: required titles are checked in review(), which also rejects whitespace-only
+  <!-- novalidate: required titles are checked in next(), which also rejects whitespace-only
     titles and shows the error next to the field. -->
-  <form class="posting-form" novalidate @submit.prevent="review">
+  <form class="posting-form" novalidate @submit.prevent="next">
     <div class="panel approach">
       <p class="approach-text">
         <span class="hint">Photos</span>
@@ -176,7 +176,7 @@ function review() {
     </div>
 
     <div class="form-actions">
-      <button class="button button-primary" type="submit">Review draft</button>
+      <button class="button button-primary" type="submit">Next: pickup location</button>
     </div>
   </form>
 </template>

@@ -1,3 +1,5 @@
+import type { LatLngLiteral } from 'leaflet'
+
 // A draft lives only in the posting view's memory: nothing is uploaded, saved or shown on the map.
 
 // 'group': one shared photo shows every item, and the items are still entered one by one (later,
@@ -41,4 +43,10 @@ export function hasTitle(item: DraftItem) {
 
 export function isAcceptedPhoto(file: File) {
   return PHOTO_TYPES.includes(file.type)
+}
+
+// Five decimals is about one metre, finer than a tap can place a point. Coordinates only: the app
+// never claims a street address for them.
+export function formatCoordinates({ lat, lng }: LatLngLiteral) {
+  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
 }
