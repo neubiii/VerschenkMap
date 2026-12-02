@@ -11,8 +11,9 @@ This is a learning and portfolio project, not a public product.
 - Map-centred dashboard: sidebar navigation (Explore, Post, Profile) and a search bar on desktop; a bottom navigation bar with the search directly above it on mobile.
 - Interactive Leaflet map with OpenStreetMap tiles, centred on the browser's location when permission is given.
 - Distance selector (1 km, 2.5 km or 5 km; 2.5 km by default). The map frames the selected area and shows only the demo listings inside it, with a count beside the selector.
+- Accounts with email and password (Supabase Auth): sign up, sign in, sign out. The Profile page shows your account and requires signing in; exploring and posting don't.
 
-Search, posting and profiles are visible in the layout but not yet functional.
+Search is visible but not yet functional. Posting builds a local draft only; nothing is published yet.
 
 **Planned**
 
@@ -26,8 +27,9 @@ Search, posting and profiles are visible in the layout but not yet functional.
 - Vue 3, TypeScript, Vite
 - Leaflet with OpenStreetMap tiles
 - Lucide icons (`@lucide/vue`)
+- Supabase Auth (`@supabase/supabase-js`)
 - ESLint and Prettier
-- Planned: Supabase (PostgreSQL/PostGIS, Auth, Storage) and one server-side TypeScript function for AI image analysis
+- Planned: Supabase PostgreSQL/PostGIS and Storage, and one server-side TypeScript function for AI image analysis
 
 ## Running locally
 
@@ -37,6 +39,8 @@ Requires Node.js `^22.18.0` or `>=24.12.0` and npm.
 npm install
 npm run dev
 ```
+
+Accounts need a Supabase project; everything else works without one. Copy `.env.example` to `.env.local` and set your project URL and **publishable** key (Project Settings → API Keys). Never put a secret or `service_role` key in a `VITE_` variable: it ends up in the public bundle. In the Supabase dashboard, under Authentication → URL Configuration, set the Site URL to `http://localhost:5173` and add `http://localhost:5173/**` to the redirect URLs, so email confirmation links return to the app.
 
 | Command | Purpose |
 |---|---|

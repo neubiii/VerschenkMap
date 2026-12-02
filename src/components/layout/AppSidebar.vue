@@ -29,10 +29,10 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
 
       <ul class="nav-list nav-list-end">
         <li>
-          <button class="nav-item" type="button" disabled>
+          <RouterLink class="nav-item" :to="{ name: 'profile' }">
             <UserRoundIcon class="nav-icon" :size="20" aria-hidden="true" />
             <span class="nav-label">Profile</span>
-          </button>
+          </RouterLink>
         </li>
       </ul>
     </nav>
@@ -99,16 +99,12 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
   width: 100%;
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
-  font: inherit;
   color: inherit;
-  text-align: left;
-  background: none;
   text-decoration: none;
-  border: 0;
   border-radius: 0.5rem;
 }
 
-.nav-item:any-link:not([aria-current='page']):hover {
+.nav-item:not([aria-current='page']):hover {
   background: rgb(255 255 255 / 0.6);
 }
 
@@ -117,11 +113,6 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
   font-weight: 600;
   background: var(--color-surface);
   box-shadow: inset 3px 0 0 var(--color-ink);
-}
-
-.nav-item:disabled {
-  color: var(--color-muted);
-  cursor: not-allowed;
 }
 
 .nav-icon {

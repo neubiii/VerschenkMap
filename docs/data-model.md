@@ -2,7 +2,7 @@
 
 ## Current
 
-Nothing is persisted yet. The only data in the app is client-side:
+No app tables exist yet. Accounts are Supabase Auth users (`auth.users`, email and password), managed by Supabase; the app reads only the signed-in user's own email and creation date. All other data is client-side:
 
 - **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
 - **Discovery centre:** the browser's location, or a Mannheim development default.
@@ -60,7 +60,7 @@ Each individual item is its own listing. Items one poster publishes together at 
 
 ## Open before the first migration
 
-- Which actions require an account.
+- Whether publishing, marking taken and thanking require an account. Browsing and drafting don't.
 - How postings are stored, for example a `postings` table holding the shared location and poster.
 - Photo rules: one or more per item; shared photo or crops for AI items.
 - Categories and filter fields.
