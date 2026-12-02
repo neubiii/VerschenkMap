@@ -7,14 +7,25 @@ A feature-based Vue single-page application. A managed Supabase backend and one 
 ```text
 src/
   App.vue                 # renders the current route
-  router.ts               # Vue Router: / (Explore), /post (Post)
+  router.ts               # Vue Router: / (Explore), /post, /profile, /sign-in, /sign-up
+  supabase.ts             # the single Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY
   components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
   components/map/         # mapDefaults: OSM tiles and the development fallback centre, shared by both maps
   features/discovery/     # ExploreView, DiscoveryMap, discoveryRadius, demo listings
   features/posting/       # PostingView and its steps: photo approach, items, pickup location, review
+  features/auth/          # session state, Supabase Auth calls, AuthView (sign in / sign up), ProfileView
 ```
 
-Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `profiles/`, `thank-you/`) are added when they get real code, and so are Pinia, `api/` and `supabase/migrations/`.
+Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `thank-you/`) are added when they get real code, and so are Pinia, `api/` and `supabase/migrations/`.
+
+## Authentication
+
+- **Supabase Auth** with email and password. `supabase.ts` creates the client only when both environment variables are set; without them, Explore and the posting draft still work and the sign-in page says accounts aren't available.
+- **Session state:** `features/auth/session.ts` subscribes once to `onAuthStateChange` for the app's lifetime and exposes a read-only `currentUser`. This covers restored sessions, token refreshes, expiry and other tabs. No Pinia.
+- **Route guard:** only routes with `meta.requiresAuth` (Profile) wait for the stored session to be restored, then send signed-out visitors to `/sign-in?redirect=…`. After signing in, only same-site paths are accepted as the return path. Explore and Post never require an account, and the posting draft is never discarded for being signed out.
+- **Sign-up:** with email confirmation on, Supabase returns no session, so the page asks the user to confirm their email instead of treating them as signed in.
+- **Not authorization:** the guard only decides which page to show. Access to stored data must be enforced by Row Level Security. Only the publishable key is ever in the browser.
+- An account is separate from a donor's public identity: the email is never shown to others, and showing a name is chosen per posting.
 
 ## Planned system
 

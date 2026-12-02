@@ -239,37 +239,6 @@ function next() {
   font-weight: 700;
 }
 
-.field-label {
-  margin: 0.5rem 0 0.25rem;
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.field-input {
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  font: inherit;
-  color: var(--color-ink);
-  background: var(--color-surface);
-  border: 1px solid var(--color-muted);
-  border-radius: 0.5rem;
-}
-
-textarea.field-input {
-  resize: vertical;
-}
-
-.field-input:focus-visible {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 1px;
-}
-
-.field-input[aria-invalid='true'] {
-  border-color: var(--color-error);
-  box-shadow: inset 0 0 0 1px var(--color-error);
-}
-
 .remove-item {
   justify-self: end;
   margin-top: 0.75rem;
