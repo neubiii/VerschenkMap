@@ -2,69 +2,92 @@
 
 ## Current
 
-No app tables exist yet. Accounts are Supabase Auth users (`auth.users`, email and password), managed by Supabase; the app reads only the signed-in user's own email and creation date. All other data is client-side:
+The schema is defined in `supabase/migrations/` (see below). The frontend doesn't use it yet: Explore still shows demo data, and posting is a local draft only.
 
+- **Accounts:** Supabase Auth users (`auth.users`, email and password). The app reads only the signed-in user's own email and creation date.
 - **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
 - **Discovery centre:** the browser's location, or a Mannheim development default.
 - **Demo listings:** a fixed sample of postings, each with one or more items, placed around the discovery centre (`src/features/discovery/sampleListings.ts`, typed by `listing.ts`). These are not real objects.
 
-## Planned (draft, not a migration)
+## Schema
 
-The tables below are a design draft. Fields, account requirements and policies are not final.
+`20261202120000_create_postings.sql`:
 
 ```text
 auth.users 1 ── 0..1 profiles
-     └── 0..N listings 1 ── 0..N thank_you_messages
+     └── 0..N postings 1 ── 1..N posting_items
 ```
 
-**`profiles`:** `user_id` (PK, FK to `auth.users`) and `display_name` (nullable). Public identity fields only: no email, phone or address.
+**`profiles`:** `user_id` (PK, FK to `auth.users`) and `display_name` (1–50 characters). Only the public name: no email, phone or address. Not created at sign-up; a user adds it when they want their name shown.
 
-**`listings`:** one row per individual item.
+**`postings`:** one donor, one pickup location, one map marker.
 
 | Column | Notes |
 |---|---|
 | `id` | UUID |
-| `owner_id` | FK to `auth.users`; never exposed for hidden donors |
-| `title`, `description`, `category` | Title required |
-| `location` | `geography(Point, 4326)` with a GiST index |
-| `image_path` | Storage path; several AI-identified items may share one photo |
-| `show_identity` | Donor's choice per listing |
-| `status` | `available` or `taken` |
-| `created_at`, `taken_at`, `taken_by` | `taken_by` depends on the account model |
+| `owner_id` | FK to `auth.users`; never public |
+| `pickup_location` | `geography(Point, 4326)` with a GiST index. Exact and public; authoritative for markers and distance |
+| `pickup_address` | Optional text, 1–200 characters. Public; the donor's own words, not geocoded or verified |
+| `group_photo_path` | Optional storage path of one photo showing all items |
+| `show_display_name` | Donor's choice per posting; `false` by default |
+| `created_at` | Set by the database |
 
-Each individual item is its own listing. Items one poster publishes together at one pickup location form a posting that shares the location, poster and posting time and is drawn as one pin. Listings are never grouped just because they share coordinates or a display name.
+**`posting_items`:** one row per individual item. Owner and location come from its posting.
 
-**`thank_you_messages`:** `id`, `listing_id`, `sender_id` (nullable), `message` and `created_at`. These are one-way messages. The recipient is derived from the listing owner in the database and is not exposed to the sender.
-
-## Planned operations
-
-| Operation | Backend responsibility |
+| Column | Notes |
 |---|---|
-| `browseNearby(lat, lon, radius, filters)` | Available listings within the radius; only public fields |
-| `getListingDetail(id)` | Same privacy rules as `browseNearby` |
-| `createListing(fields)` | Set the owner from the session; validate kind, count and location |
-| `markTaken(id)` | Atomic available → taken, with a conflict if already taken; no general update rights |
-| `sendThanks(id, message)` | Only for taken listings; routed to the giver internally |
-| `analyzeItems(imageRef)` | Verify the caller's access to the image; validate model output; never auto-publish |
+| `id`, `posting_id` | UUID; FK to `postings`, deleted with it |
+| `title` | Required, at most 80 characters, not blank |
+| `description` | Optional, at most 500 characters, not blank |
+| `photo_path` | Optional storage path; only when the posting has no group photo |
+| `sort_order` | The order the donor entered the items |
+| `status` | Only `available` for now. `reserved` and `taken` are added with their workflows by replacing `posting_items_status_check` |
 
-## Security
+The photo approach isn't stored: a group photo sits on the posting, individual photos on items, and without photos the two look the same. Items are never grouped just because they share coordinates or a display name.
 
-- **RLS does not hide columns.** If the browser can `SELECT` whole `listings` rows, a hidden donor's `owner_id` leaks. Public reads must go through a narrow RPC or a correctly permissioned projection. Views can bypass RLS depending on their security mode.
-- Visitors mark items taken through a scoped RPC, not a table-wide `UPDATE` grant.
-- Storage policies restrict which images a user can analyse. The service-role and AI keys stay server-side.
-- Test anonymous and signed-in access with direct API requests, not only through the UI.
+## Authorization
+
+- **RLS on all three tables:** a signed-in user reads only their own profile, postings and items. `anon` has no table privileges.
+- **Direct writes:** limited to columns the table constraints fully validate.
+  - Profiles: insert, update and delete your own.
+  - Postings: update `pickup_address` and `show_display_name`, or delete the whole posting with its items.
+  - Items: update `title`, `description` and `sort_order`.
+- **No direct inserts** into `postings` or `posting_items`, and no deleting single items, so a posting always keeps at least one item.
+- **Public reads:** `nearby_postings(center_lat, center_lng, radius_m)` is the only public read path, for visitors and signed-in users alike.
+  - It is a `security definer` function with an empty `search_path`, so its returned columns are the privacy boundary.
+  - It is `strict`: missing arguments return nothing, and an out-of-range centre or a radius outside 1–5,000 m is an error.
+  - It returns postings within the radius of their exact location, newest first and at most 200.
+  - For each posting: id, latitude and longitude, address, creation time, group photo path, the available items as JSON, and the display name only when `show_display_name` is set. It never returns an owner id or email.
+  - Postings without an available item are left out.
+
+## Creating postings (designed, added with publishing)
+
+A `create_posting` function is added in the same migration as photo storage, so its photo handling is final from the start:
+
+1. The client uploads photos first. Storage policies limit uploads to signed-in users, and paths contain no user id.
+2. `create_posting(latitude, longitude, address, show_display_name, group photo, items)` is a `security definer` function, executable only by `authenticated`.
+3. It takes the owner from `auth.uid()`, checks coordinate ranges and that there is at least one item. It also checks that a group photo and item photos aren't combined, and that every photo path is an object the caller uploaded.
+4. It inserts the posting and all its items in one transaction, so any failure leaves nothing behind.
+
+Because direct inserts stay revoked, it is the only way to create a posting.
+
+## Privacy
+
+- **RLS hides rows, not columns.** That's why other people's postings are read only through `nearby_postings`, never from the tables.
+- **Public:** the exact pickup point and optional address are public, since finders need them. The donor's account and email never are.
+- **Photo paths are public,** so they must not contain the owner's id.
+- **A shown name** is the same on all of that donor's postings, so showing it links them; postings without a name can't be linked.
+
+## Planned
+
+- **Taken:** a scoped atomic RPC changes an item from available to taken, with a conflict if it's already taken. There is no general status update right.
+- **Thank-you messages:** a `thank_you_messages` table (`id`, `posting_item_id`, `sender_id` nullable, `message`, `created_at`). Messages are one-way; the recipient is derived from the posting owner and never exposed to the sender.
+- **AI analysis** (`analyzeItems`): verifies access to the image and never auto-publishes.
+- **Open:** whether marking taken and thanking require an account; categories and filter fields; photo size rules.
 
 ## Geo queries
 
 `ST_DWithin` on the geography column, with the radius in meters. This matches the circle the map uses to choose which listings to show. Points are built longitude first.
-
-## Open before the first migration
-
-- Whether publishing, marking taken and thanking require an account. Browsing and drafting don't.
-- How postings are stored, for example a `postings` table holding the shared location and poster.
-- Photo rules: one or more per item; shared photo or crops for AI items.
-- Categories and filter fields.
-- Thank-you message format, and how givers see their messages.
 
 ## References
 

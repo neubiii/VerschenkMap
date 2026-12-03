@@ -2,12 +2,10 @@ import type { LatLng, LatLngLiteral } from 'leaflet'
 import type { DiscoveryRadius } from './discoveryRadius'
 import type { Posting } from './listing'
 
-// Same spherical radius as LatLng.distanceTo, which filters the samples below.
+// Leaflet's earth radius, so offsets agree with LatLng.distanceTo.
 const EARTH_RADIUS = 6_371_000
 const DAY = 86_400_000
 
-// Flat approximation, accurate to well under 1% within 5 km. Every sample is placed at least 200 m
-// from the 1 / 2.5 / 5 km boundaries, so the error never moves one across.
 function offset(center: LatLng, north: number, east: number): LatLngLiteral {
   const degreesPerMeter = 180 / (Math.PI * EARTH_RADIUS)
   return {
@@ -16,12 +14,6 @@ function offset(center: LatLng, north: number, east: number): LatLngLiteral {
   }
 }
 
-// Demo data, not real objects or people: poster names are German placeholder names, and postings
-// without one stand for posters who hid their identity. Max Mustermann's two postings stay
-// separate: postings are never merged by poster name or position. Positions are offsets in meters
-// from the discovery centre and posting times are relative to now, so the samples look current
-// around the user's location and around the Mannheim fallback alike. Stands in for the planned
-// `browseNearby` query, which will also return only listings within the radius.
 export function nearbySamplePostings(center: LatLng, radius: DiscoveryRadius): Posting[] {
   const at = (north: number, east: number) => offset(center, north, east)
   const now = Date.now()
