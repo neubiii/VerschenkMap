@@ -27,7 +27,7 @@ auth.users 1 ── 0..1 profiles
 | `id` | UUID |
 | `owner_id` | FK to `auth.users`; never public |
 | `pickup_location` | `geography(Point, 4326)` with a GiST index. Exact and public; authoritative for markers and distance |
-| `pickup_address` | Optional text, 1–200 characters. Public; the donor's own words, not geocoded or verified |
+| `pickup_address` | Optional text, 1–200 characters. Public; filled in from the pin by reverse geocoding or a chosen address suggestion, editable by the donor, never verified against the pin |
 | `group_photo_path` | Optional storage path of one photo showing all items |
 | `show_display_name` | Donor's choice per posting; `false` by default |
 | `created_at` | Set by the database |

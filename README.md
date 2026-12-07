@@ -13,6 +13,8 @@ This is a learning and portfolio project, not a public product.
 - Distance selector (1 km, 2.5 km or 5 km; 2.5 km by default). The map frames the selected area and shows only the demo listings inside it, with a count beside the selector.
 - Accounts with email and password (Supabase Auth): sign up, sign in, sign out. The Profile page shows your account and requires signing in; exploring and posting don't.
 
+- Posting draft: items with optional photos, then a pickup spot chosen on the map or from address suggestions while typing, with an editable address filled in from the pin.
+
 Search is visible but not yet functional. Posting builds a local draft only; nothing is published yet.
 
 **Planned**
@@ -28,6 +30,7 @@ Search is visible but not yet functional. Posting builds a local draft only; not
 - Leaflet with OpenStreetMap tiles
 - Lucide icons (`@lucide/vue`)
 - Supabase Auth (`@supabase/supabase-js`)
+- Geoapify geocoding for the pickup address (plain `fetch`, no client library)
 - ESLint and Prettier
 - Planned: Supabase PostgreSQL/PostGIS and Storage, and one server-side TypeScript function for AI image analysis
 
@@ -40,7 +43,9 @@ npm install
 npm run dev
 ```
 
-Accounts need a Supabase project; everything else works without one. Copy `.env.example` to `.env.local` and set your project URL and **publishable** key (Project Settings → API Keys). Never put a secret or `service_role` key in a `VITE_` variable: it ends up in the public bundle. In the Supabase dashboard, under Authentication → URL Configuration, set the Site URL to `http://localhost:5173` and add `http://localhost:5173/**` to the redirect URLs, so email confirmation links return to the app.
+Accounts need a Supabase project, and the pickup-address search needs a Geoapify key; everything else works without them. Copy `.env.example` to `.env.local` and set your project URL and **publishable** key (Project Settings → API Keys). Never put a secret or `service_role` key in a `VITE_` variable: it ends up in the public bundle. In the Supabase dashboard, under Authentication → URL Configuration, set the Site URL to `http://localhost:5173` and add `http://localhost:5173/**` to the redirect URLs, so email confirmation links return to the app.
+
+For address suggestions when posting, create an API key at [Geoapify](https://myprojects.geoapify.com/) and set it as `VITE_GEOAPIFY_API_KEY`. The key is visible to anyone using the app, so restrict it before use: in the key's settings, add `http://localhost:5173` (and the demo's origin, such as `https://<project>.vercel.app`, if deployed) under **Allowed origins** or **Allowed HTTP referrers**. The CORS setting doesn't protect the key. The free plan allows 3,000 requests a day and requires visible "Powered by Geoapify" and OpenStreetMap attribution, which the posting page shows below the address field. Without the key, the pickup location is chosen on the map and the address typed by hand.
 
 | Command | Purpose |
 |---|---|

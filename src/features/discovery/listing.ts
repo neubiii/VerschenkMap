@@ -6,7 +6,6 @@ export type ListingItem = {
   title: string
 }
 
-
 export type Posting = {
   id: string
   position: LatLngLiteral

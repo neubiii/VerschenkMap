@@ -11,7 +11,7 @@ src/
   supabase.ts             # the single Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY
   components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
   components/map/         # mapDefaults: OSM tiles and the development fallback centre, shared by both maps
-  features/discovery/     # ExploreView, DiscoveryMap, discoveryRadius, demo listings
+  features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, demo listings
   features/posting/       # PostingView and its steps: photo approach, items, pickup location, review
   features/auth/          # session state, Supabase Auth calls, AuthView (sign in / sign up), ProfileView
 supabase/migrations/      # versioned SQL: tables, RLS, the public read function (see data model)
@@ -53,10 +53,18 @@ Data flow: component → composable (only when useful) → typed data function �
 
 - **State:** `ExploreView` owns the selected radius (1,000, 2,500 or 5,000 m, from `discoveryRadius.ts`). It passes the radius to `DashboardHeader` via `v-model` and to `DiscoveryMap` as a prop.
 - **Leaflet** is used directly, without a Vue wrapper. Map objects are kept outside Vue reactivity, because proxying them breaks Leaflet's internals.
-- **Location:** the native Geolocation API is called once, at low accuracy. Until the browser provides a location, or if it never does, the map shows Mannheim, labelled as a development default. The real fallback behaviour is still undecided.
-- **Discovery area:** the radius filters listings; it does not restrict navigation. On load, on a new location and on a radius change, `fitBounds` frames the whole area, which a non-interactive `L.circle` marks. Leaflet's default dragging and zooming are unchanged, and user pans and zooms never trigger a refit.
+- **Location:** the native Geolocation API is called once, at low accuracy. Until the browser provides a location, or if it never does, the map shows Mannheim, labelled as a development default. If the visitor drags, zooms or pans the map before the location arrives, it isn't used, so it never undoes their navigation. The real fallback behaviour is still undecided.
+- **Discovery area:** On load, after obtaining the user's location, and when the radius changes, `fitBounds()` frames the discovery area. The area is visualized using a polygon ring and an outside-shading polygon. Users can pan and zoom freely without changing the discovery centre or triggering another fit.
 - **Demo listings:** `sampleListings.ts` returns only postings inside the radius. The map draws one `divIcon` marker per posting, however many items it holds, and reports the number of postings shown, which the header displays.
 - **Tiles:** standard OpenStreetMap tiles follow the OSM usage policy (single host, maximum zoom 19, visible attribution). They are fine for development only; a provider for a public demo is still open.
+
+## Pickup location (posting draft)
+
+- **The pin is authoritative** and the only lasting marker. It is set only by a tap, "Place pickup pin at map centre" or choosing an address suggestion; "Move map to my location" and the Mannheim default only move the map. A crosshair marks the map centre only while the map has keyboard focus or the centre button is hovered or focused.
+- **One "Pickup address" field** is both the address search and the public address. It is an ARIA combobox: suggestions appear while typing, and only an explicit choice (click, or arrow keys and Enter) moves the pin; typing, leaving the field or Enter without a highlighted suggestion never does.
+- **Geocoding:** `features/posting/geocoding.ts` calls Geoapify's address autocomplete and reverse geocoding with `fetch` and `VITE_GEOAPIFY_API_KEY` (a browser key restricted to the app's origins). Without a key the field is plain text and the pin is set on the map.
+- **Requests:** suggestions from 3 characters, after a 300 ms pause, at most 5, restricted to Germany and ranked near the visible map. A reverse lookup runs 500 ms after the pin is set, never on pan or zoom. Each keystroke or new pin aborts the previous request, and late responses are ignored.
+- **Address after a map choice:** a found address replaces the field. If none is found, the donor's own text stays (with a prompt to check it), but an address filled in for the old pin is cleared. Typing cancels a pending lookup, so it never overwrites the donor's text.
 
 ## Planned flows and constraints
 

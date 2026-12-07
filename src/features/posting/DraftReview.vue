@@ -9,6 +9,7 @@ defineProps<{
   items: DraftItem[]
   groupPhoto?: File
   pickupLocation: LatLngLiteral
+  pickupAddress: string
   showIdentity: boolean
 }>()
 
@@ -55,8 +56,14 @@ defineEmits<{
 
     <section class="panel" aria-labelledby="review-location-heading">
       <h2 id="review-location-heading" class="panel-title">Pickup location</h2>
-      <p class="review-location">{{ formatCoordinates(pickupLocation) }}</p>
-      <p class="hint">Map coordinates you chose, not a checked street address.</p>
+      <p v-if="pickupAddress.trim()" class="review-address">{{ pickupAddress.trim() }}</p>
+      <p v-else class="review-address review-address-missing">
+        No address added. Finders will see the pickup spot as a pin on the map.
+      </p>
+      <p class="hint">
+        The map pin marks the exact spot ({{ formatCoordinates(pickupLocation) }}). The address is
+        shown as written and isn’t checked against the pin.
+      </p>
       <button class="button change-location" type="button" @click="$emit('editLocation')">
         <MapPinIcon :size="18" aria-hidden="true" />
         Change pickup location
@@ -143,7 +150,16 @@ defineEmits<{
   overflow-wrap: anywhere;
 }
 
-.review-location,
+.review-address {
+  margin: 0.25rem 0 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.review-address-missing {
+  font-weight: 400;
+}
+
 .review-identity {
   margin: 0;
 }
