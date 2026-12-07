@@ -13,9 +13,16 @@ import {
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
 import type { DiscoveryRadius } from './discoveryRadius'
-import type { ListingItem, Posting } from './listing'
+import type { Posting } from './listing'
 import { nearbySamplePostings } from './sampleListings'
-import { isPostingSaved, toggleSavedPosting } from './savedPostings'
+import {
+  hoverCard,
+  markerContent,
+  markerLabel,
+  postingPreview,
+  previewTitle,
+  type IconName,
+} from './postingPreview'
 
 const props = defineProps<{
   radius: DiscoveryRadius
@@ -34,20 +41,22 @@ const GEOLOCATION_OPTIONS: PositionOptions = {
   maximumAge: 5 * 60_000,
 }
 
-type LocationStatus = 'locating' | 'located' | 'unsupported' | 'denied' | 'unavailable' | 'timeout'
+type LocationStatus =
+  'locating' | 'located' | 'moved' | 'unsupported' | 'denied' | 'unavailable' | 'timeout'
 
-const FALLBACK_NOTE = 'The map shows Mannheim (development default), not your location.'
+// About the search area rather than the visible map, so it stays true after the visitor pans.
+const FALLBACK_NOTE =
+  'The search area is centred on Mannheim (development default), not on your location.'
 
 const STATUS_MESSAGES: Record<LocationStatus, string> = {
   locating: `Waiting for your location. ${FALLBACK_NOTE}`,
   located: 'Map centred on your location.',
+  moved: `You moved the map before your location arrived, so it isn't used. ${FALLBACK_NOTE}`,
   unsupported: `This browser does not support location access. ${FALLBACK_NOTE}`,
   denied: `Location access was not allowed. ${FALLBACK_NOTE}`,
   unavailable: `Your location could not be determined. ${FALLBACK_NOTE}`,
   timeout: `Finding your location took too long. ${FALLBACK_NOTE}`,
 }
-
-type IconName = 'item' | 'age' | 'distance' | 'poster' | 'save' | 'saved' | 'external'
 
 const container = useTemplateRef<HTMLDivElement>('container')
 const icons = useTemplateRef<HTMLSpanElement>('icons')
@@ -66,8 +75,6 @@ const WORLD: L.LatLngTuple[] = [
   [-90, 180],
   [-90, -180],
 ]
-const DAY = 86_400_000
-const ITEM_NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
 
 // Kept outside Vue reactivity: proxying Leaflet's internal objects breaks identity checks
 // and adds overhead for no benefit.
@@ -83,6 +90,9 @@ let markerSize = 0
 // Previews point at the marker's top edge. Leaflet reads this point each time it positions a
 // preview, so updating it in place follows the marker size.
 const previewAnchor = L.point(0, 0)
+// Set while setDiscoveryArea's fitBounds runs, so its zoom isn't taken for the visitor's. An
+// animated fit starts zooming a frame later, so this lasts until the fit's moveend.
+let fittingArea = false
 
 // Larger markers at street level, in a few steps rather than continuous scaling.
 function markerSizeAt(zoom: number) {
@@ -105,20 +115,9 @@ function icon(name: IconName) {
   return icons.value?.querySelector(`[data-icon="${name}"]`)?.cloneNode(true) ?? ''
 }
 
-// Marker and preview content is built with DOM APIs rather than HTML strings, so listing titles and
-// poster names are never parsed as HTML.
 function listingIcon(posting: Posting) {
-  const marker = document.createElement('span')
-  marker.className = 'listing-marker'
-  marker.append(icon('item'))
-
-  const days = daysSince(posting.createdAt)
-  const age = document.createElement('span')
-  age.className = 'listing-age'
-  age.textContent = days === 0 ? 'Today' : `${days}d ago`
-  marker.append(age)
   return L.divIcon({
-    html: marker,
+    html: markerContent(posting, icon),
     className: 'listing-icon',
     // Unset so CSS sizes and centres the icon; see resizeMarkers.
     iconSize: undefined,
@@ -126,148 +125,22 @@ function listingIcon(posting: Posting) {
   })
 }
 
-function markerLabel(posting: Posting) {
-  const posted = `posted ${postingAge(posting.createdAt)}`
-  const [item, ...others] = posting.items
-  if (others.length === 0) return `Demo item: ${item.title}, ${posted}`
-  return `Demo items, ${itemCountText(posting.items.length)}: ${itemNames(posting.items)}, ${posted}`
-}
-
-function itemNames(items: ListingItem[]) {
-  return ITEM_NAMES.format(items.map((item) => item.title))
-}
-
-// Also the selected preview's accessible name.
-function previewTitle(posting: Posting) {
-  const [item, ...others] = posting.items
-  return others.length === 0 ? item.title : itemCountText(posting.items.length)
-}
-
-function itemCountText(count: number) {
-  return `${count} ${count === 1 ? 'item' : 'items'}`
-}
-
-function postingAge(date: Date) {
-  const days = daysSince(date)
-  if (days === 0) return 'today'
-  return `${days} ${days === 1 ? 'day' : 'days'} ago`
-}
-
 // Only a rounded distance from the discovery centre: the preview says roughly where an object is
 // without suggesting a pickup address.
 function approximateLocation(position: L.LatLngLiteral) {
   const meters = discoveryCenter.distanceTo(position)
-  const distance =
-    meters < 950
-      ? `${Math.max(100, Math.round(meters / 100) * 100)} m`
-      : `${(meters / 1000).toFixed(1)} km`
   const from = status.value === 'located' ? 'from you' : "from the search area's centre"
+  // Rounded to 100 m, a posting a few metres away would read "About 100 m".
+  if (meters < 100) return `Less than 100 m ${from}`
+  const distance =
+    meters < 950 ? `${Math.round(meters / 100) * 100} m` : `${(meters / 1000).toFixed(1)} km`
   return `About ${distance} ${from}`
-}
-
-function listingPreview(posting: Posting) {
-  const preview = document.createElement('div')
-  preview.className = 'listing-preview'
-
-  const type = document.createElement('p')
-  type.className = 'listing-preview-type'
-  type.textContent = posting.items.length === 1 ? 'Demo item' : 'Demo items'
-
-  const title = document.createElement('h2')
-  title.className = 'listing-preview-title'
-  title.textContent = previewTitle(posting)
-  preview.append(type, title)
-
-  if (posting.items.length > 1) {
-    const names = document.createElement('ul')
-    names.className = 'listing-preview-items'
-    for (const item of posting.items) {
-      const name = document.createElement('li')
-      name.textContent = item.title
-      names.append(name)
-    }
-    preview.append(names)
-  }
-
-  preview.append(postingFacts(posting), postingActions(posting))
-  return preview
-}
-
-function postingFacts(posting: Posting) {
-  const facts: [IconName, string][] = [
-    ['age', `Posted ${postingAge(posting.createdAt)}`],
-    ['distance', approximateLocation(posting.position)],
-    ['poster', posting.posterName ? `Offered by ${posting.posterName}` : 'Offered anonymously'],
-  ]
-  const list = document.createElement('ul')
-  list.className = 'listing-facts'
-  for (const [name, text] of facts) {
-    const fact = document.createElement('li')
-    fact.append(icon(name), text)
-    list.append(fact)
-  }
-  return list
-}
-
-// Coordinates only: the map app shows the point without the app claiming an address for it.
-function googleMapsUrl({ lat, lng }: L.LatLngLiteral) {
-  const url = new URL('https://www.google.com/maps/search/')
-  url.searchParams.set('api', '1')
-  url.searchParams.set('query', `${lat.toFixed(6)},${lng.toFixed(6)}`)
-  return url.href
-}
-
-function postingActions(posting: Posting) {
-  const actions = document.createElement('div')
-  actions.className = 'listing-actions'
-
-  const save = document.createElement('button')
-  save.type = 'button'
-  save.className = 'listing-action listing-action-save'
-  const saveStatus = document.createElement('p')
-  saveStatus.className = 'listing-note'
-  saveStatus.setAttribute('role', 'status')
-  const showSaved = (saved: boolean, changed: boolean) => {
-    save.replaceChildren(icon(saved ? 'saved' : 'save'), saved ? 'Saved' : 'Save posting')
-    save.classList.toggle('is-saved', saved)
-    if (saved) saveStatus.textContent = 'Saved in this browser only.'
-    else saveStatus.textContent = changed ? 'Removed from saved postings.' : ''
-  }
-  showSaved(isPostingSaved(posting.id), false)
-  save.addEventListener('click', () => showSaved(toggleSavedPosting(posting.id), true))
-
-  const directions = document.createElement('a')
-  directions.className = 'listing-action'
-  directions.href = googleMapsUrl(posting.position)
-  directions.target = '_blank'
-  directions.rel = 'noopener noreferrer'
-  const newTab = document.createElement('span')
-  newTab.className = 'visually-hidden'
-  newTab.textContent = ' (opens in a new tab)'
-  directions.append(icon('external'), 'Open in Google Maps', newTab)
-
-  const demoNote = document.createElement('p')
-  demoNote.className = 'listing-note'
-  demoNote.textContent = 'Demo coordinates, not a real pickup location.'
-
-  actions.append(save, directions, saveStatus, demoNote)
-  return actions
-}
-
-// Hover summarises a posting without item names or actions; selection shows the full preview.
-function hoverCard(posting: Posting) {
-  const card = document.createElement('div')
-  card.className = 'listing-card'
-  const summary = document.createElement('p')
-  summary.className = 'listing-card-summary'
-  summary.textContent = itemCountText(posting.items.length)
-  card.append(summary, postingFacts(posting))
-  return card
 }
 
 function showHoverPreview(marker: L.Marker, posting: Posting) {
   if (!map || !hoverPreview || !canHover || marker.isPopupOpen()) return
-  hoverPreview.setLatLng(marker.getLatLng()).setContent(hoverCard(posting)).openOn(map)
+  const card = hoverCard(posting, approximateLocation(posting.position), icon)
+  hoverPreview.setLatLng(marker.getLatLng()).setContent(card).openOn(map)
   // A visual shortcut only; the marker's label and the selected preview carry the same information.
   hoverPreview.getElement()?.setAttribute('aria-hidden', 'true')
 }
@@ -275,8 +148,19 @@ function showHoverPreview(marker: L.Marker, posting: Posting) {
 function listingMarker(posting: Posting) {
   const marker = L.marker(posting.position, { icon: listingIcon(posting), keyboard: true })
   // A function, so the posting age is current whenever the preview opens.
-  marker.bindPopup(() => listingPreview(posting), POPUP_OPTIONS)
+  marker.bindPopup(
+    () => postingPreview(posting, approximateLocation(posting.position), icon),
+    POPUP_OPTIONS,
+  )
   marker.on({
+    // Leaflet creates the marker's element, with role="button" and tabindex, only once the marker
+    // is on a map that has a view. On load that is after setDiscoveryArea's fitBounds, so the
+    // element doesn't exist yet when the marker is added.
+    add: () => {
+      const button = marker.getElement()
+      button?.setAttribute('aria-label', markerLabel(posting))
+      button?.setAttribute('aria-expanded', 'false')
+    },
     mouseover: () => showHoverPreview(marker, posting),
     mouseout: () => hoverPreview?.close(),
     // Leaflet opens popups with Enter only; buttons also activate with Space.
@@ -318,14 +202,6 @@ function closePreview() {
   map?.closePopup()
 }
 
-// Calendar days, so a listing posted late yesterday reads "1d ago" rather than "Today". Rounded
-// because a day spanning a daylight-saving change is not exactly 24 hours.
-function daysSince(date: Date) {
-  const startOfDay = (day: Date) =>
-    new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()
-  return Math.round((startOfDay(new Date()) - startOfDay(date)) / DAY)
-}
-
 // The outline and the shading's hole share these points, so their edges always line up. Within a few
 // meters of the true circle at 5 km, far closer than any listing is placed to the edge.
 function circleRing(center: L.LatLng, radius: number) {
@@ -346,12 +222,7 @@ function showListings() {
   hoverPreview?.close()
   listingMarkers.clearLayers()
   const postings = nearbySamplePostings(discoveryCenter, props.radius)
-  for (const posting of postings) {
-    // Leaflet creates the marker's element, with role="button" and tabindex, only once it is added.
-    const button = listingMarker(posting).addTo(listingMarkers).getElement()
-    button?.setAttribute('aria-label', markerLabel(posting))
-    button?.setAttribute('aria-expanded', 'false')
-  }
+  for (const posting of postings) listingMarker(posting).addTo(listingMarkers)
   emit('postingsShown', postings.length)
 }
 
@@ -364,19 +235,27 @@ function setDiscoveryArea(center: L.LatLng) {
   outsideShade.setLatLngs([WORLD, ring])
   discoveryCircle.setLatLngs(ring)
   showListings()
+  fittingArea = true
   map.fitBounds(center.toBounds(props.radius * 2), { padding: FIT_PADDING })
 }
 
+// The visitor's own drag, zoom or arrow-key pan while their location is pending. A late location
+// would otherwise refit the map and undo where they moved it, so it is no longer used.
+function stopLocating() {
+  if (status.value === 'locating') status.value = 'moved'
+}
+
+// A pending geolocation request cannot be cancelled, so it may resolve after unmount or after
+// stopLocating; both callbacks only act while the status is still 'locating'.
 function showDiscoveryArea(position: GeolocationPosition) {
-  // A pending geolocation request cannot be cancelled, so it may resolve after unmount.
-  if (!map) return
+  if (!map || status.value !== 'locating') return
 
   setDiscoveryArea(L.latLng(position.coords.latitude, position.coords.longitude))
   status.value = 'located'
 }
 
 function showLocationError(error: GeolocationPositionError) {
-  if (!map) return
+  if (!map || status.value !== 'locating') return
 
   if (error.code === error.PERMISSION_DENIED) status.value = 'denied'
   else if (error.code === error.TIMEOUT) status.value = 'timeout'
@@ -409,6 +288,16 @@ onMounted(() => {
   // `zoomanim` covers animated zooms, `zoom` the rest.
   map.on('zoomanim', ({ zoom }) => resizeMarkers(zoom))
   map.on('zoom', ({ target }) => resizeMarkers(target.getZoom()))
+  // Only drags, zooms and arrow-key pans count as the visitor's navigation. movestart isn't used,
+  // because resizing the map fires it too.
+  map.on('dragstart', stopLocating)
+  map.on('zoomstart', () => {
+    if (!fittingArea) stopLocating()
+  })
+  map.on('moveend', () => (fittingArea = false))
+  map.on('keydown', ({ originalEvent }) => {
+    if (originalEvent.key.startsWith('Arrow')) stopLocating()
+  })
   hoverPreview = L.tooltip({
     direction: 'top',
     offset: previewAnchor,
@@ -537,7 +426,7 @@ onBeforeUnmount(() => {
   transform: translateY(-50%);
 }
 
-/* Hover card (tooltip) and selected preview (popup). */
+/* Hover card (tooltip) and selected preview (popup), built by postingPreview.ts. */
 .discovery-map :deep(.listing-card),
 .discovery-map :deep(.listing-preview) {
   font-size: 0.8125rem;
@@ -645,12 +534,12 @@ onBeforeUnmount(() => {
   border-color: var(--color-marker-item);
 }
 
-.discovery-map :deep(.listing-action-save.is-saved) {
+.discovery-map :deep(.listing-action-save[aria-pressed='true']) {
   color: var(--color-surface);
   background: var(--color-marker-item);
 }
 
-.discovery-map :deep(.listing-action-save.is-saved:hover) {
+.discovery-map :deep(.listing-action-save[aria-pressed='true']:hover) {
   background: color-mix(in srgb, var(--color-marker-item) 85%, black);
 }
 

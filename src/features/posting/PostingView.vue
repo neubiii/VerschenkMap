@@ -17,19 +17,18 @@ const STEP_HEADINGS: Record<Step, string> = {
   review: 'Review your draft',
 }
 
-// The draft lives here rather than in the steps, so moving between them keeps it. Both photo
-// approaches share the items, and switching approach only changes which photos are used, so
-// nothing the donor entered is lost.
 const approach = ref<PhotoApproach>()
 const items = ref<DraftItem[]>([createDraftItem()])
 const groupPhoto = shallowRef<File>()
 const showIdentity = ref(false)
 const pickupLocation = ref<LatLngLiteral>()
+const pickupAddress = ref('')
+const filledPickupAddress = ref('')
 const step = ref<Step>('choose')
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 
 // The focused button disappears with its step, so focus moves to the new heading, which also
-// scrolls the step into view.
+
 async function showStep(next: Step) {
   step.value = next
   await nextTick()
@@ -64,6 +63,8 @@ function chooseApproach(next: PhotoApproach) {
       <PickupLocationPicker
         v-else-if="step === 'location'"
         v-model="pickupLocation"
+        v-model:address="pickupAddress"
+        v-model:filled-address="filledPickupAddress"
         @back="showStep('edit')"
         @review="showStep('review')"
       />
@@ -73,6 +74,7 @@ function chooseApproach(next: PhotoApproach) {
         :items="items"
         :group-photo="groupPhoto"
         :pickup-location="pickupLocation"
+        :pickup-address="pickupAddress"
         :show-identity="showIdentity"
         @edit="showStep('edit')"
         @edit-location="showStep('location')"
