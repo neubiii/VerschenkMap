@@ -19,6 +19,8 @@ export type DraftItem = {
 export const TITLE_MAX_LENGTH = 80
 export const DESCRIPTION_MAX_LENGTH = 500
 
+// Must match allowed_mime_types of the posting-images bucket in supabase/config.jsonc, which
+// Storage enforces.
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 let lastItemId = 0

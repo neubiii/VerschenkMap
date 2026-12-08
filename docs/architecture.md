@@ -14,7 +14,8 @@ src/
   features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, demo listings
   features/posting/       # PostingView and its steps: photo approach, items, pickup location, review
   features/auth/          # session state, Supabase Auth calls, AuthView (sign in / sign up), ProfileView
-supabase/migrations/      # versioned SQL: tables, RLS, the public read function (see data model)
+supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
+supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies (see data model)
 ```
 
 Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `thank-you/`) are added when they get real code, and so are Pinia and `api/`.
