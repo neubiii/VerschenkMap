@@ -60,22 +60,36 @@ The photo approach isn't stored: a group photo sits on the posting, individual p
   - For each posting: id, latitude and longitude, address, creation time, group photo path, the available items as JSON, and the display name only when `show_display_name` is set. It never returns an owner id or email.
   - Postings without an available item are left out.
 
+## Photo storage
+
+One public bucket, `posting-images`, holds group and item photos alike. The bucket is declared in `supabase/config.jsonc` and provisioned with `supabase seed buckets`; its access policies are in `20261208120000_create_posting_images_storage.sql`.
+
+- **Limits:** JPEG, PNG or WebP (the same as `PHOTO_TYPES`), at most 5 MiB (5,242,880 bytes) per file. Storage enforces both; the photo input doesn't check the size yet.
+- **Paths:** `<uuid>.<jpg|png|webp>` at the bucket root, enforced by the upload policy. No user id, original file name or folder; the posting's columns say whether a photo is a group or item photo.
+- **Reading:** anyone with a photo's public URL can download it, so the app shows photos with `getPublicUrl`. There is no public select policy, so visitors can't list the bucket. Signed-in users can list, copy or download through the API only their own uploads.
+- **Writing:** only signed-in users can upload. Only the uploader (`storage.objects.owner_id`) can delete. There is no update policy, so nothing can be overwritten or moved.
+
+**Upload step (not built yet):** reject files that aren't in `PHOTO_TYPES` or exceed 5 MiB before uploading. Name each file `${crypto.randomUUID()}.${extension}`, with the extension taken from the MIME type (`image/jpeg` → `jpg`, `image/png` → `png`, `image/webp` → `webp`). Upload it with that `contentType` and `upsert: false`, and store the name, without the bucket, as the photo path.
+
 ## Creating postings (designed, added with publishing)
 
-A `create_posting` function is added in the same migration as photo storage, so its photo handling is final from the start:
+A `create_posting` function is added with publishing:
 
-1. The client uploads photos first. Storage policies limit uploads to signed-in users, and paths contain no user id.
+1. The client uploads photos first.
 2. `create_posting(latitude, longitude, address, show_display_name, group photo, items)` is a `security definer` function, executable only by `authenticated`.
-3. It takes the owner from `auth.uid()`, checks coordinate ranges and that there is at least one item. It also checks that a group photo and item photos aren't combined, and that every photo path is an object the caller uploaded.
-4. It inserts the posting and all its items in one transaction, so any failure leaves nothing behind.
+3. It takes the owner from `auth.uid()`, checks coordinate ranges and that there is at least one item, and that a group photo and item photos aren't combined.
+4. **Photo ownership:** every photo path must be a row in `storage.objects` with `bucket_id = 'posting-images'`, that `name`, and `owner_id = auth.uid()::text`. Objects uploaded from the dashboard or with a secret key have no owner and never pass. A path already used by any posting or item, or twice in the call, is rejected.
+5. It inserts the posting and all its items in one transaction, so any failure leaves nothing behind.
 
 Because direct inserts stay revoked, it is the only way to create a posting.
+
+**Required with it:** the same migration replaces the owner delete policy so that it also requires that no posting or item references the object. Otherwise an owner could delete a published photo, and anyone could then upload a different image to its public path.
 
 ## Privacy
 
 - **RLS hides rows, not columns.** That's why other people's postings are read only through `nearby_postings`, never from the tables.
 - **Public:** the exact pickup point and optional address are public, since finders need them. The donor's account and email never are.
-- **Photo paths are public,** so they must not contain the owner's id.
+- **Photo paths are public,** so they contain no user id. Photo metadata such as EXIF location is public too unless it is removed before upload.
 - **A shown name** is the same on all of that donor's postings, so showing it links them; postings without a name can't be linked.
 
 ## Planned
@@ -83,7 +97,7 @@ Because direct inserts stay revoked, it is the only way to create a posting.
 - **Taken:** a scoped atomic RPC changes an item from available to taken, with a conflict if it's already taken. There is no general status update right.
 - **Thank-you messages:** a `thank_you_messages` table (`id`, `posting_item_id`, `sender_id` nullable, `message`, `created_at`). Messages are one-way; the recipient is derived from the posting owner and never exposed to the sender.
 - **AI analysis** (`analyzeItems`): verifies access to the image and never auto-publishes.
-- **Open:** whether marking taken and thanking require an account; categories and filter fields; photo size rules.
+- **Open:** whether marking taken and thanking require an account; categories and filter fields; further photo rules; removing photos of withdrawn postings.
 
 ## Geo queries
 
@@ -95,3 +109,4 @@ Because direct inserts stay revoked, it is the only way to create a posting.
 - https://supabase.com/docs/guides/database/views
 - https://supabase.com/docs/guides/database/extensions/postgis
 - https://supabase.com/docs/guides/storage/security/access-control
+- https://supabase.com/docs/guides/storage/security/ownership
