@@ -15,7 +15,7 @@ src/
   features/posting/       # PostingView and its steps: photo approach, items, pickup location, review
   features/auth/          # session state, Supabase Auth calls, AuthView (sign in / sign up), ProfileView
 supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
-supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies (see data model)
+supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies, create_posting (see data model)
 ```
 
 Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `thank-you/`) are added when they get real code, and so are Pinia and `api/`.
@@ -70,7 +70,7 @@ Data flow: component → composable (only when useful) → typed data function �
 ## Planned flows and constraints
 
 - **Taken:** a narrowly scoped atomic database operation moves an item from available to taken, with no giver confirmation. The item leaves available results immediately.
-- **Public reads:** other people's postings come only from the `nearby_postings` function, which returns the exact pickup location and optional address but never an owner id, email or hidden name. Owners read their own rows directly under RLS. Postings are created only by a planned `create_posting` function, which inserts a posting and its items in one transaction (see [data model](data-model.md#creating-postings-designed-added-with-publishing)).
+- **Public reads:** other people's postings come only from the `nearby_postings` function, which returns the exact pickup location and optional address but never an owner id, email or hidden name. Owners read their own rows directly under RLS. Postings are created only by the `create_posting` function, which inserts a posting, its items and its photo references in one transaction (see [data model](data-model.md#creating-postings)); the frontend doesn't call it yet.
 - **AI posting:** the photo is uploaded to authorized storage and analysed by the endpoint, which returns structured suggestions. The user edits them, and only confirmed entries are saved.
 - **Performance:**
   - fetch only map-card fields for nearby results, with bounded result sizes;
