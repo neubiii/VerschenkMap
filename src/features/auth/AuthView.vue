@@ -137,8 +137,8 @@ async function submit() {
 
       <template v-else>
         <p class="intro">
-          {{ isSignUp ? 'Create an account' : 'Sign in' }} to see your profile. You can explore the
-          map and draft a posting without an account.
+          {{ isSignUp ? 'Create an account' : 'Sign in' }} to publish postings and see your profile.
+          You can explore the map and draft a posting without an account.
         </p>
 
         <form class="panel auth-form" novalidate @submit.prevent="submit">

@@ -220,7 +220,7 @@ onBeforeUnmount(cancelSearch)
   </ul>
   <p id="address-status" class="hint address-status" role="status">{{ statusText }}</p>
   <!-- Required by Geoapify's free plan and OpenStreetMap's licence. New tab, because leaving
-    this page discards the draft. -->
+    the app discards the draft. -->
   <p v-if="isGeocodingAvailable" class="hint attribution">
     Address suggestions
     <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Powered by Geoapify</a>

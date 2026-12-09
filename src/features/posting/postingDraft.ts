@@ -16,12 +16,15 @@ export type DraftItem = {
   photo?: File
 }
 
+// create_posting accepts 1 to 10 items.
+export const MAX_ITEMS = 10
 export const TITLE_MAX_LENGTH = 80
 export const DESCRIPTION_MAX_LENGTH = 500
 
-// Must match allowed_mime_types of the posting-images bucket in supabase/config.jsonc, which
-// Storage enforces.
+// Must match allowed_mime_types and file_size_limit (5 MiB) of the posting-images bucket in
+// supabase/config.jsonc, which Storage enforces.
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+export const PHOTO_MAX_BYTES = 5 * 1024 * 1024
 
 let lastItemId = 0
 

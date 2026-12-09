@@ -35,4 +35,4 @@ coverage
 .env
 .env.*
 !.env.example
-
+*.stackdump

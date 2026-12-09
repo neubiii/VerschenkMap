@@ -2,9 +2,9 @@
 
 ## Current
 
-The schema is defined in `supabase/migrations/` (see below). The frontend doesn't use it yet: Explore still shows demo data, and posting is a local draft only.
+The schema is defined in `supabase/migrations/` (see below). Posting publishes through `create_posting`; Explore still shows demo data.
 
-- **Accounts:** Supabase Auth users (`auth.users`, email and password). The app reads only the signed-in user's own email and creation date.
+- **Accounts:** Supabase Auth users (`auth.users`, email and password). The app reads only the signed-in user's own email, creation date, profile name and postings.
 - **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
 - **Discovery centre:** the browser's location, or a Mannheim development default.
 - **Demo listings:** a fixed sample of postings, each with one or more items, placed around the discovery centre (`src/features/discovery/sampleListings.ts`, typed by `listing.ts`). These are not real objects.
@@ -67,23 +67,24 @@ The photo approach isn't stored: a group photo sits on the posting, individual p
 
 One public bucket, `posting-images`, holds group and item photos alike. The bucket is declared in `supabase/config.jsonc` and provisioned with `supabase seed buckets`; its access policies are in `20261208120000_create_posting_images_storage.sql`.
 
-- **Limits:** JPEG, PNG or WebP (the same as `PHOTO_TYPES`), at most 5 MiB (5,242,880 bytes) per file. Storage enforces both; the photo input doesn't check the size yet.
+- **Limits:** JPEG, PNG or WebP (the same as `PHOTO_TYPES`), at most 5 MiB (5,242,880 bytes) per file. Storage enforces both, and the photo input rejects other files before they join the draft (`PHOTO_TYPES`, `PHOTO_MAX_BYTES`).
 - **Paths:** `<uuid>.<jpg|png|webp>` at the bucket root, enforced by the upload policy. No user id, original file name or folder; the posting's columns say whether a photo is a group or item photo.
 - **Reading:** anyone with a photo's public URL can download it, so the app shows photos with `getPublicUrl`. There is no public select policy, so visitors can't list the bucket. Signed-in users can list, copy or download through the API only their own uploads.
 - **Writing:** only signed-in users can upload. Only the uploader (`storage.objects.owner_id`) can delete, and not while a posting uses the photo: the foreign key from `posting_photo_references` refuses it for every role, including the dashboard. There is no update policy, so nothing can be overwritten or moved.
 
-**Upload step (not built yet):** reject files that aren't in `PHOTO_TYPES` or exceed 5 MiB before uploading. Name each file `${crypto.randomUUID()}.${extension}`, with the extension taken from the MIME type (`image/jpeg` → `jpg`, `image/png` → `png`, `image/webp` → `webp`). Upload it with that `contentType` and `upsert: false`, and store the name, without the bucket, as the photo path.
+**Uploads** (`src/features/posting/publishing.ts`): only when publishing, and only the photos of the active photo approach. Each file is named `${crypto.randomUUID()}.${extension}`, with the extension taken from the MIME type (`image/jpeg` → `jpg`, `image/png` → `png`, `image/webp` → `webp`), uploaded with `upsert: false`, and its name, without the bucket, is the photo path. After a failed publish, the uploads are kept in memory for the next try; any no longer in the draft are deleted then, and all of them when the draft is discarded, best effort. Photos of an attempt whose outcome is unknown are never deleted, since it may still create its posting. They, uploads whose deletion fails, and uploads of an account that is no longer signed in stay unused in the bucket.
 
 ## Creating postings
 
-`create_posting(latitude, longitude, pickup_address, show_display_name, group_photo_path, items)` returns the new posting's id. The frontend doesn't call it yet. The client uploads photos first; uploads aren't part of the transaction, so a failed publish leaves them unused, to retry with or delete.
+`create_posting(posting_id, latitude, longitude, pickup_address, show_display_name, group_photo_path, items)` returns the posting's id (`20261209130000_create_posting_with_client_id.sql` replaced the version without `posting_id`). The client uploads photos first; uploads aren't part of the transaction, so a failed publish leaves them unused, to retry with or delete.
 
 - **Access:** `security definer` with an empty `search_path`, executable only by `authenticated`. The owner is `auth.uid()`; without a signed-in user it fails.
 - **Input:** coordinates within ±90 and ±180. `show_display_name` is required, and `true` needs a profile. `items` is a JSON array of 1 to 10 objects with a string `title` and optional (`null` or missing) string `description` and `photo_path`; other keys are rejected. Text is trimmed and empty optional text becomes `null`; lengths and blanks are checked by the table constraints.
 - **Photos:** either one group photo or item photos, never both, and each path only once. Every path must be an object in `posting-images` uploaded by the caller (`owner_id`).
 - **Atomic:** the posting, its photo references and its items are inserted in one transaction; any error leaves nothing behind.
+- **Idempotent:** the client chooses the posting id, one per publishing attempt. Checks of the input alone run first. Then the posting is inserted with `on conflict (id) do nothing`, which waits for a running request with the same id. If the caller already has a posting with that id, it is returned without comparing content. Another owner's id fails with `23505`. Only after that are the profile and the photos checked, since they can change between requests.
 - **Concurrency:** a photo already used by a posting fails the reference's primary key, also when both are published at the same time. A photo deleted concurrently fails its foreign key, or the delete fails instead; never both succeed. Deleting a posting releases its photos for deletion.
-- **Errors:** `42501` not signed in; `22023` invalid input; `23503` a photo that isn't, or is no longer, the caller's upload; `23505` a photo already used; `23514` and `23502` from table constraints.
+- **Errors:** `42501` not signed in; `22023` invalid input; `23503` a photo that isn't, or is no longer, the caller's upload; `23505` a photo already used, or a posting id of another owner; `23514` and `23502` from table constraints.
 
 ## Privacy
 

@@ -1,22 +1,109 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import type { LatLngLiteral } from 'leaflet'
-import { MapPinIcon, PencilIcon } from '@lucide/vue'
+import { LogInIcon, MapPinIcon, PencilIcon, SendIcon } from '@lucide/vue'
+import { DISPLAY_NAME_MAX_LENGTH, fetchDisplayName } from '@/features/auth/profile'
+import { currentUser } from '@/features/auth/session'
+import { supabase } from '@/supabase'
 import PhotoPreview from './PhotoPreview.vue'
 import { formatCoordinates, type DraftItem, type PhotoApproach } from './postingDraft'
+import type { PublishState } from './publishing'
 
-defineProps<{
+const props = defineProps<{
   approach: PhotoApproach
   items: DraftItem[]
   groupPhoto?: File
   pickupLocation: LatLngLiteral
   pickupAddress: string
   showIdentity: boolean
+  publishState: PublishState
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   edit: []
   editLocation: []
+  // With a name only when the account has no profile yet.
+  publish: [newDisplayName?: string]
+  retry: []
+  stopTrying: []
 }>()
+
+type ProfileState =
+  { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; displayName: string | null }
+
+const route = useRoute()
+
+const profile = ref<ProfileState>({ status: 'loading' })
+const newDisplayName = ref('')
+// The name field is flagged only after trying to publish, not while the user is still typing.
+const triedPublish = ref(false)
+let profileRequest: object | undefined
+
+const busy = computed(() => props.publishState.status === 'busy')
+const pending = computed(() => props.publishState.status === 'pending')
+// A pending attempt is retried with the draft as it was sent, so edits would be lost.
+const locked = computed(() => busy.value || pending.value)
+const profileReady = computed(() => !props.showIdentity || profile.value.status === 'loaded')
+const needsDisplayName = computed(
+  () =>
+    props.showIdentity && profile.value.status === 'loaded' && profile.value.displayName === null,
+)
+const displayNameError = computed(() =>
+  triedPublish.value && needsDisplayName.value && !newDisplayName.value.trim()
+    ? 'Enter the name viewers should see, or go back and choose to stay anonymous.'
+    : '',
+)
+
+async function loadProfile() {
+  const request = {}
+  profileRequest = request
+  profile.value = { status: 'loading' }
+  const userId = currentUser.value?.id
+  if (!userId || !props.showIdentity) return
+  try {
+    const displayName = await fetchDisplayName(userId)
+    if (request === profileRequest) profile.value = { status: 'loaded', displayName }
+  } catch {
+    if (request === profileRequest) profile.value = { status: 'failed' }
+  }
+}
+
+// Also when another account signs in, for example in another tab.
+watch(() => currentUser.value?.id, loadProfile, { immediate: true })
+
+// The profile may exist now, created by the attempt that didn't finish or elsewhere. Loading it
+// shows its name instead of the field, so the next publish doesn't try to create it again.
+watch(
+  () => props.publishState.status,
+  (status) => {
+    if ((status === 'failed' || status === 'pending') && needsDisplayName.value) loadProfile()
+  },
+)
+
+function publish() {
+  if (busy.value) return
+  if (pending.value) {
+    emit('retry')
+    return
+  }
+  if (!props.showIdentity) {
+    emit('publish')
+    return
+  }
+  if (profile.value.status === 'failed') document.getElementById('profile-retry')?.focus()
+  if (profile.value.status !== 'loaded') return
+  if (profile.value.displayName !== null) {
+    emit('publish')
+    return
+  }
+  triedPublish.value = true
+  if (displayNameError.value) {
+    document.getElementById('display-name')?.focus()
+    return
+  }
+  emit('publish', newDisplayName.value.trim())
+}
 </script>
 
 <template>
@@ -64,7 +151,12 @@ defineEmits<{
         The map pin marks the exact spot ({{ formatCoordinates(pickupLocation) }}). The address is
         shown as written and isn’t checked against the pin.
       </p>
-      <button class="button change-location" type="button" @click="$emit('editLocation')">
+      <button
+        class="button change-location"
+        type="button"
+        :aria-disabled="locked"
+        @click="locked || emit('editLocation')"
+      >
         <MapPinIcon :size="18" aria-hidden="true" />
         Change pickup location
       </button>
@@ -75,20 +167,110 @@ defineEmits<{
       <p class="review-identity">
         {{
           showIdentity
-            ? 'Shown: viewers will see your name.'
+            ? 'Shown: viewers will see your display name.'
             : 'Anonymous: viewers won’t see who posted these items.'
         }}
       </p>
+
+      <template v-if="showIdentity && currentUser">
+        <p v-if="profile.status === 'loading'" class="hint">Loading your display name…</p>
+        <p v-else-if="profile.status === 'failed'" class="field-error profile-error">
+          Your display name couldn’t be loaded.
+          <button id="profile-retry" class="button" type="button" @click="loadProfile">
+            Load it again
+          </button>
+        </p>
+        <p v-else-if="profile.displayName !== null" class="review-identity">
+          Your profile’s name: <strong class="display-name">{{ profile.displayName }}</strong>
+        </p>
+        <template v-else>
+          <label class="field-label" for="display-name">Display name</label>
+          <input
+            id="display-name"
+            v-model="newDisplayName"
+            class="field-input"
+            type="text"
+            autocomplete="nickname"
+            :maxlength="DISPLAY_NAME_MAX_LENGTH"
+            :readonly="locked"
+            :aria-invalid="!!displayNameError"
+            :aria-describedby="
+              displayNameError ? 'display-name-hint display-name-error' : 'display-name-hint'
+            "
+          />
+          <p id="display-name-hint" class="hint">
+            Saved to your profile when you publish, and shown on every posting where you choose to
+            show your name. Your email address is never shown.
+          </p>
+          <p v-if="displayNameError" id="display-name-error" class="field-error">
+            {{ displayNameError }}
+          </p>
+        </template>
+      </template>
     </section>
 
-    <div class="review-actions">
-      <p class="hint">
-        Publishing isn’t available yet, so this draft can’t be seen by anyone else.
+    <div class="publish">
+      <div class="review-actions">
+        <button
+          class="button"
+          type="button"
+          :aria-disabled="locked"
+          @click="locked || emit('edit')"
+        >
+          <PencilIcon :size="18" aria-hidden="true" />
+          Back to editing
+        </button>
+        <p v-if="!supabase" class="hint">
+          Publishing isn’t available: this copy of VerschenkMap isn’t connected to a Supabase
+          project.
+        </p>
+        <RouterLink
+          v-else-if="!currentUser"
+          class="button button-primary"
+          :to="{ name: 'sign-in', query: { redirect: route.path } }"
+        >
+          <LogInIcon :size="18" aria-hidden="true" />
+          Sign in to publish
+        </RouterLink>
+        <!-- One button for publishing and trying again, so it keeps focus when its action changes.
+        aria-disabled rather than disabled, for the same reason while a request runs. -->
+        <button
+          v-else
+          class="button button-primary"
+          type="button"
+          :aria-disabled="busy || (!pending && !profileReady)"
+          @click="publish"
+        >
+          <SendIcon :size="18" aria-hidden="true" />
+          {{ busy ? 'Publishing…' : pending ? 'Try again' : 'Publish' }}
+        </button>
+      </div>
+
+      <p v-if="supabase && !currentUser" class="hint">
+        Publishing needs an account. Your draft and photos stay here while you sign in or create
+        one.
       </p>
-      <button class="button" type="button" @click="$emit('edit')">
-        <PencilIcon :size="18" aria-hidden="true" />
-        Back to editing
-      </button>
+      <p class="publish-status" role="status">
+        {{ publishState.status === 'busy' ? publishState.progress : '' }}
+      </p>
+      <p v-if="publishState.status === 'failed'" class="field-error" role="alert">
+        {{ publishState.message }}
+      </p>
+      <div v-else-if="publishState.status === 'pending'" class="pending">
+        <p class="field-error" role="alert">{{ publishState.message }}</p>
+        <p class="hint">
+          It isn’t known whether your posting was published. Trying again sends the same posting,
+          which is never published twice, so the draft can’t be edited meanwhile.
+        </p>
+        <p class="hint">
+          You can stop trying and edit the draft instead. What was already sent can’t be called
+          back: if it reached the server, your posting may be published, and publishing the draft
+          again could post it twice.
+        </p>
+        <button class="button stop-trying" type="button" @click="emit('stopTrying')">
+          Stop trying and edit
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -164,8 +346,44 @@ defineEmits<{
   margin: 0;
 }
 
+.display-name {
+  overflow-wrap: anywhere;
+}
+
+.profile-error .button {
+  margin-left: 0.5rem;
+  font-size: 0.875rem;
+}
+
 .change-location {
   margin-top: 0.75rem;
+}
+
+.publish {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.pending {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.pending > p {
+  margin: 0;
+}
+
+.stop-trying {
+  justify-self: start;
+}
+
+.publish-status {
+  margin: 0;
+  font-weight: 600;
+}
+
+.button[aria-disabled='true'] {
+  cursor: not-allowed;
 }
 
 .review-actions {

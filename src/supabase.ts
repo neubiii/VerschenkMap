@@ -10,3 +10,11 @@ if (publishableKey?.startsWith('sb_secret_')) {
 }
 
 export const supabase = url && publishableKey ? createClient(url, publishableKey) : undefined
+
+// For requests that must be sent as one particular account, whoever is signed in meanwhile: each
+// request carries the token `accessToken` returns, and isn't sent if it throws. Such a client has no
+// sign-in of its own.
+export function createTokenClient(accessToken: () => Promise<string>) {
+  if (!url || !publishableKey) throw new Error('Supabase is not configured.')
+  return createClient(url, publishableKey, { accessToken })
+}
