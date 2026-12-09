@@ -6,6 +6,7 @@ import {
   createDraftItem,
   DESCRIPTION_MAX_LENGTH,
   hasTitle,
+  MAX_ITEMS,
   PHOTO_APPROACH_LABELS,
   TITLE_MAX_LENGTH,
   type DraftItem,
@@ -149,10 +150,11 @@ function next() {
         </li>
       </ol>
 
-      <button class="button" type="button" @click="addItem">
+      <button v-if="items.length < MAX_ITEMS" class="button" type="button" @click="addItem">
         <PlusIcon :size="18" aria-hidden="true" />
         Add another item
       </button>
+      <p v-else class="hint">A posting can have up to {{ MAX_ITEMS }} items.</p>
     </section>
 
     <div class="panel">
@@ -169,7 +171,10 @@ function next() {
           <input v-model="showIdentity" type="radio" name="identity" :value="true" />
           <span>
             <span class="choice-label">Show my name</span>
-            <span class="hint">Viewers will see your name. This draft doesn’t ask for it yet.</span>
+            <span class="hint">
+              Viewers will see your display name. If you haven’t added one yet, you can before
+              publishing.
+            </span>
           </span>
         </label>
       </fieldset>

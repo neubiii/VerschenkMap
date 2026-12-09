@@ -8,12 +8,12 @@ A feature-based Vue single-page application. A managed Supabase backend and one 
 src/
   App.vue                 # renders the current route
   router.ts               # Vue Router: / (Explore), /post, /profile, /sign-in, /sign-up
-  supabase.ts             # the single Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY
+  supabase.ts             # the Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, and token-bound clients for publishing
   components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
   components/map/         # mapDefaults: OSM tiles and the development fallback centre, shared by both maps
   features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, demo listings
-  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review
-  features/auth/          # session state, Supabase Auth calls, AuthView (sign in / sign up), ProfileView
+  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; publishing (uploads and create_posting)
+  features/auth/          # session state, Supabase Auth calls, profile (display name), AuthView (sign in / sign up), ProfileView
 supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
 supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies, create_posting (see data model)
 ```
@@ -24,7 +24,7 @@ Each view wraps itself in `DashboardLayout`, so a view's header stays before the
 
 - **Supabase Auth** with email and password. `supabase.ts` creates the client only when both environment variables are set; without them, Explore and the posting draft still work and the sign-in page says accounts aren't available.
 - **Session state:** `features/auth/session.ts` subscribes once to `onAuthStateChange` for the app's lifetime and exposes a read-only `currentUser`. This covers restored sessions, token refreshes, expiry and other tabs. No Pinia.
-- **Route guard:** only routes with `meta.requiresAuth` (Profile) wait for the stored session to be restored, then send signed-out visitors to `/sign-in?redirect=…`. After signing in, only same-site paths are accepted as the return path. Explore and Post never require an account, and the posting draft is never discarded for being signed out.
+- **Route guard:** only routes with `meta.requiresAuth` (Profile) wait for the stored session to be restored, then send signed-out visitors to `/sign-in?redirect=…`. After signing in, only same-site paths are accepted as the return path. Explore and drafting a posting never require an account; publishing does (see [Publishing](#publishing)).
 - **Sign-up:** with email confirmation on, Supabase returns no session, so the page asks the user to confirm their email instead of treating them as signed in.
 - **Not authorization:** the guard only decides which page to show. Access to stored data must be enforced by Row Level Security. Only the publishable key is ever in the browser.
 - An account is separate from a donor's public identity: the email is never shown to others, and showing a name is chosen per posting.
@@ -67,10 +67,19 @@ Data flow: component → composable (only when useful) → typed data function �
 - **Requests:** suggestions from 3 characters, after a 300 ms pause, at most 5, restricted to Germany and ranked near the visible map. A reverse lookup runs 500 ms after the pin is set, never on pan or zoom. Each keystroke or new pin aborts the previous request, and late responses are ignored.
 - **Address after a map choice:** a found address replaces the field. If none is found, the donor's own text stays (with a prompt to check it), but an address filled in for the old pin is cleared. Typing cancels a pending lookup, so it never overwrites the donor's text.
 
+## Publishing
+
+- **Draft state:** `PostingView` keeps the draft, its step and the publishing status in module scope, not per instance, so photos and text survive leaving the page, such as to sign in, and a publish in progress finishes off the page. It is memory only: reloading the tab discards it, and it is reset after publishing. Once its photo approach is chosen, it belongs to the account that started it, or, if a guest started it, to the account that signs in next; before that, it follows whoever is signed in, or no one. Anyone else, another account or a signed-out visitor, sees only a notice and a "Discard draft" button. Discarding also forgets the draft's uploaded photos, deleting those no unresolved attempt uses, best effort. The "published" confirmation is shown only to the account that published, and is replaced by an empty draft when the account changes.
+- **Signed out:** the review step links to sign-in with `redirect=/post`, which returns to the review. After confirming an email, the original tab receives the session and returns there too; the confirmation link's own tab starts with an empty draft.
+- **Display name:** chosen per posting and anonymous by default. When showing it and the account has no profile, the review step asks for a display name and creates the profile when publishing. An existing profile name is shown, never changed.
+- **Sequence** (`publishing.ts`): create the profile if needed → upload the active approach's photos in parallel → call `create_posting` with a new `crypto.randomUUID()` as the posting id. Steps are announced in a status region; errors in an alert, with the draft kept. One publish runs at a time.
+- **Unclear outcome:** only success that returns the sent posting id counts as published. Only error codes known to mean nothing was created (sign-in rejected, `create_posting`'s own input, photo and uniqueness errors, a missing function) fail the first call, with the draft kept editable. Any other answer, no answer, or any error on a retry leaves the attempt pending, and its photos are never deleted: the draft is locked, and "Try again" resends the same call with the same id, which the database creates at most once. "Stop trying and edit" ends the wait without claiming that what was sent is cancelled.
+- **Account binding:** profile creation, uploads, cleanup and `create_posting` go through a client created with the SDK's `accessToken` option. It takes each request's token from the app's session, refreshed as usual, and sends nothing while another account, or none, is signed in. So every request runs as the account that started publishing, or not at all.
+
 ## Planned flows and constraints
 
 - **Taken:** a narrowly scoped atomic database operation moves an item from available to taken, with no giver confirmation. The item leaves available results immediately.
-- **Public reads:** other people's postings come only from the `nearby_postings` function, which returns the exact pickup location and optional address but never an owner id, email or hidden name. Owners read their own rows directly under RLS. Postings are created only by the `create_posting` function, which inserts a posting, its items and its photo references in one transaction (see [data model](data-model.md#creating-postings)); the frontend doesn't call it yet.
+- **Public reads:** other people's postings come only from the `nearby_postings` function, which returns the exact pickup location and optional address but never an owner id, email or hidden name. Owners read their own rows directly under RLS. Postings are created only by the `create_posting` function, which inserts a posting, its items and its photo references in one transaction (see [data model](data-model.md#creating-postings)).
 - **AI posting:** the photo is uploaded to authorized storage and analysed by the endpoint, which returns structured suggestions. The user edits them, and only confirmed entries are saved.
 - **Performance:**
   - fetch only map-card fields for nearby results, with bounded result sizes;

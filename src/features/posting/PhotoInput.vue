@@ -2,7 +2,7 @@
 import { ref, useId } from 'vue'
 import { CameraIcon, ImagePlusIcon, XIcon } from '@lucide/vue'
 import PhotoPreview from './PhotoPreview.vue'
-import { isAcceptedPhoto, PHOTO_TYPES } from './postingDraft'
+import { isAcceptedPhoto, PHOTO_MAX_BYTES, PHOTO_TYPES } from './postingDraft'
 
 defineProps<{
   // Completes the controls' accessible names, e.g. "Choose photo of item 2".
@@ -27,6 +27,10 @@ function pick(event: Event) {
   input.value = ''
   if (!isAcceptedPhoto(file)) {
     error.value = 'This file type isn’t supported. Choose a JPEG, PNG or WebP photo.'
+    return
+  }
+  if (file.size > PHOTO_MAX_BYTES) {
+    error.value = 'This photo is larger than 5 MB. Choose a smaller one.'
     return
   }
   error.value = ''
