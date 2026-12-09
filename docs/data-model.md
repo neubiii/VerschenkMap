@@ -11,11 +11,12 @@ The schema is defined in `supabase/migrations/` (see below). The frontend doesn'
 
 ## Schema
 
-`20261202120000_create_postings.sql`:
+`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql`:
 
 ```text
 auth.users 1 ── 0..1 profiles
      └── 0..N postings 1 ── 1..N posting_items
+                   1 ── 0..N posting_photo_references N ── 1 storage.objects
 ```
 
 **`profiles`:** `user_id` (PK, FK to `auth.users`) and `display_name` (1–50 characters). Only the public name: no email, phone or address. Not created at sign-up; a user adds it when they want their name shown.
@@ -43,6 +44,8 @@ auth.users 1 ── 0..1 profiles
 | `sort_order` | The order the donor entered the items |
 | `status` | Only `available` for now. `reserved` and `taken` are added with their workflows by replacing `posting_items_status_check` |
 
+**`posting_photo_references`:** internal, one row per photo a posting uses. `object_id` is the primary key and an FK to `storage.objects (id)` with `on delete restrict`; `posting_id` is an FK to `postings`, deleted with it. Clients have no privileges on it.
+
 The photo approach isn't stored: a group photo sits on the posting, individual photos on items, and without photos the two look the same. Items are never grouped just because they share coordinates or a display name.
 
 ## Authorization
@@ -52,7 +55,7 @@ The photo approach isn't stored: a group photo sits on the posting, individual p
   - Profiles: insert, update and delete your own.
   - Postings: update `pickup_address` and `show_display_name`, or delete the whole posting with its items.
   - Items: update `title`, `description` and `sort_order`.
-- **No direct inserts** into `postings` or `posting_items`, and no deleting single items, so a posting always keeps at least one item.
+- **No direct inserts** into `postings` or `posting_items`, and no deleting single items, so a posting always keeps at least one item. Postings are created only by `create_posting`.
 - **Public reads:** `nearby_postings(center_lat, center_lng, radius_m)` is the only public read path, for visitors and signed-in users alike.
   - It is a `security definer` function with an empty `search_path`, so its returned columns are the privacy boundary.
   - It is `strict`: missing arguments return nothing, and an out-of-range centre or a radius outside 1–5,000 m is an error.
@@ -67,23 +70,20 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 - **Limits:** JPEG, PNG or WebP (the same as `PHOTO_TYPES`), at most 5 MiB (5,242,880 bytes) per file. Storage enforces both; the photo input doesn't check the size yet.
 - **Paths:** `<uuid>.<jpg|png|webp>` at the bucket root, enforced by the upload policy. No user id, original file name or folder; the posting's columns say whether a photo is a group or item photo.
 - **Reading:** anyone with a photo's public URL can download it, so the app shows photos with `getPublicUrl`. There is no public select policy, so visitors can't list the bucket. Signed-in users can list, copy or download through the API only their own uploads.
-- **Writing:** only signed-in users can upload. Only the uploader (`storage.objects.owner_id`) can delete. There is no update policy, so nothing can be overwritten or moved.
+- **Writing:** only signed-in users can upload. Only the uploader (`storage.objects.owner_id`) can delete, and not while a posting uses the photo: the foreign key from `posting_photo_references` refuses it for every role, including the dashboard. There is no update policy, so nothing can be overwritten or moved.
 
 **Upload step (not built yet):** reject files that aren't in `PHOTO_TYPES` or exceed 5 MiB before uploading. Name each file `${crypto.randomUUID()}.${extension}`, with the extension taken from the MIME type (`image/jpeg` → `jpg`, `image/png` → `png`, `image/webp` → `webp`). Upload it with that `contentType` and `upsert: false`, and store the name, without the bucket, as the photo path.
 
-## Creating postings (designed, added with publishing)
+## Creating postings
 
-A `create_posting` function is added with publishing:
+`create_posting(latitude, longitude, pickup_address, show_display_name, group_photo_path, items)` returns the new posting's id. The frontend doesn't call it yet. The client uploads photos first; uploads aren't part of the transaction, so a failed publish leaves them unused, to retry with or delete.
 
-1. The client uploads photos first.
-2. `create_posting(latitude, longitude, address, show_display_name, group photo, items)` is a `security definer` function, executable only by `authenticated`.
-3. It takes the owner from `auth.uid()`, checks coordinate ranges and that there is at least one item, and that a group photo and item photos aren't combined.
-4. **Photo ownership:** every photo path must be a row in `storage.objects` with `bucket_id = 'posting-images'`, that `name`, and `owner_id = auth.uid()::text`. Objects uploaded from the dashboard or with a secret key have no owner and never pass. A path already used by any posting or item, or twice in the call, is rejected.
-5. It inserts the posting and all its items in one transaction, so any failure leaves nothing behind.
-
-Because direct inserts stay revoked, it is the only way to create a posting.
-
-**Required with it:** the same migration replaces the owner delete policy so that it also requires that no posting or item references the object. Otherwise an owner could delete a published photo, and anyone could then upload a different image to its public path.
+- **Access:** `security definer` with an empty `search_path`, executable only by `authenticated`. The owner is `auth.uid()`; without a signed-in user it fails.
+- **Input:** coordinates within ±90 and ±180. `show_display_name` is required, and `true` needs a profile. `items` is a JSON array of 1 to 10 objects with a string `title` and optional (`null` or missing) string `description` and `photo_path`; other keys are rejected. Text is trimmed and empty optional text becomes `null`; lengths and blanks are checked by the table constraints.
+- **Photos:** either one group photo or item photos, never both, and each path only once. Every path must be an object in `posting-images` uploaded by the caller (`owner_id`).
+- **Atomic:** the posting, its photo references and its items are inserted in one transaction; any error leaves nothing behind.
+- **Concurrency:** a photo already used by a posting fails the reference's primary key, also when both are published at the same time. A photo deleted concurrently fails its foreign key, or the delete fails instead; never both succeed. Deleting a posting releases its photos for deletion.
+- **Errors:** `42501` not signed in; `22023` invalid input; `23503` a photo that isn't, or is no longer, the caller's upload; `23505` a photo already used; `23514` and `23502` from table constraints.
 
 ## Privacy
 
