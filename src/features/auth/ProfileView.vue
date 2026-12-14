@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { LogOutIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { authErrorMessage, signOut } from './auth'
-import { currentUser } from './session'
+import { useAuthStore } from './authStore'
 
 const route = useRoute()
 const router = useRouter()
+const { currentUser } = storeToRefs(useAuthStore())
 
 const signingOut = ref(false)
 const signOutError = ref('')

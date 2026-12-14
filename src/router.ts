@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AuthView from '@/features/auth/AuthView.vue'
 import ProfileView from '@/features/auth/ProfileView.vue'
-import { currentUser, sessionRestored } from '@/features/auth/session'
+import { useAuthStore } from '@/features/auth/authStore'
 import ExploreView from '@/features/discovery/ExploreView.vue'
 import PostingView from '@/features/posting/PostingView.vue'
 
@@ -27,8 +27,9 @@ export const router = createRouter({
 // enforced by the database's Row Level Security.
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAuth) return
-  await sessionRestored
-  if (currentUser.value) return
+  const auth = useAuthStore()
+  await auth.sessionRestored
+  if (auth.currentUser) return
   // The path and query, not the hash, which may hold tokens from an email confirmation link.
   const redirect = router.resolve({ path: to.path, query: to.query }).fullPath
   return { name: 'sign-in', query: { redirect } }

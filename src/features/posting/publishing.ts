@@ -1,7 +1,7 @@
 import type { LatLngLiteral } from 'leaflet'
 import { StorageApiError, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js'
 import { createProfile } from '@/features/auth/profile'
-import { currentUser } from '@/features/auth/session'
+import { useAuthStore } from '@/features/auth/authStore'
 import { createTokenClient, supabase } from '@/supabase'
 
 const BUCKET = 'posting-images'
@@ -68,7 +68,7 @@ let account: { userId: string; client: SupabaseClient } | undefined
 let uploads: { userId: string; paths: Map<File, string>; reserved: Set<string> } | undefined
 
 function isSignedIn(userId: string) {
-  return currentUser.value?.id === userId
+  return useAuthStore().currentUser?.id === userId
 }
 
 // The account's current access token, refreshed by the app's session when needed. Throws, so the
@@ -269,7 +269,7 @@ export async function publishPosting(
   input: PostingInput,
   onProgress: (message: string) => void,
 ): Promise<PublishOutcome> {
-  const userId = currentUser.value?.id
+  const userId = useAuthStore().currentUser?.id
   if (!userId) return { status: 'failed', message: 'Sign in to publish.' }
 
   let args: CreatePostingArgs
