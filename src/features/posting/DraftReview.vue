@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import type { LatLngLiteral } from 'leaflet'
 import { LogInIcon, MapPinIcon, PencilIcon, SendIcon } from '@lucide/vue'
 import { DISPLAY_NAME_MAX_LENGTH, fetchDisplayName } from '@/features/auth/profile'
-import { currentUser } from '@/features/auth/session'
+import { useAuthStore } from '@/features/auth/authStore'
 import { supabase } from '@/supabase'
 import PhotoPreview from './PhotoPreview.vue'
 import { formatCoordinates, type DraftItem, type PhotoApproach } from './postingDraft'
@@ -33,6 +34,7 @@ type ProfileState =
   { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; displayName: string | null }
 
 const route = useRoute()
+const { currentUser } = storeToRefs(useAuthStore())
 
 const profile = ref<ProfileState>({ status: 'loading' })
 const newDisplayName = ref('')

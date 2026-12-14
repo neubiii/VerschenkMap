@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { supabase } from '@/supabase'
 import { authErrorMessage, PASSWORD_MIN_LENGTH, signIn, signUp } from './auth'
-import { currentUser } from './session'
+import { useAuthStore } from './authStore'
 
 const props = defineProps<{
   mode: 'sign-in' | 'sign-up'
@@ -12,6 +13,7 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+const { currentUser } = storeToRefs(useAuthStore())
 
 const email = ref('')
 const password = ref('')

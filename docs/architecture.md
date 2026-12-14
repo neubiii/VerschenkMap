@@ -6,24 +6,25 @@ A feature-based Vue single-page application. A managed Supabase backend and one 
 
 ```text
 src/
+  main.ts                 # installs Pinia, starts the auth store, then installs the router
   App.vue                 # renders the current route
   router.ts               # Vue Router: / (Explore), /post, /profile, /sign-in, /sign-up
   supabase.ts             # the Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, and token-bound clients for publishing
   components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
   components/map/         # mapDefaults: OSM tiles and the development fallback centre, shared by both maps
   features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, demo listings
-  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; publishing (uploads and create_posting)
-  features/auth/          # session state, Supabase Auth calls, profile (display name), AuthView (sign in / sign up), ProfileView
+  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; postingStore (draft and publishing lifecycle); publishing (uploads and create_posting)
+  features/auth/          # authStore (session state), Supabase Auth calls, profile (display name), AuthView (sign in / sign up), ProfileView
 supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
 supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies, create_posting (see data model)
 ```
 
-Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `thank-you/`) are added when they get real code, and so are Pinia and `api/`.
+Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `thank-you/`) are added when they get real code, and so is `api/`. Pinia stores live in the feature they belong to; there is no global `stores/` folder.
 
 ## Authentication
 
 - **Supabase Auth** with email and password. `supabase.ts` creates the client only when both environment variables are set; without them, Explore and the posting draft still work and the sign-in page says accounts aren't available.
-- **Session state:** `features/auth/session.ts` subscribes once to `onAuthStateChange` for the app's lifetime and exposes a read-only `currentUser`. This covers restored sessions, token refreshes, expiry and other tabs. No Pinia.
+- **Session state:** the `auth` Pinia store (`features/auth/authStore.ts`) subscribes once to `onAuthStateChange` for the app's lifetime and exposes `currentUser` and the `sessionRestored` promise. This covers restored sessions, token refreshes, expiry and other tabs. Only the user is stored, never the session: access tokens stay with Supabase Auth. Only the subscription sets `currentUser`. `main.ts` creates the store after installing Pinia and before the router, so restoring starts before the first navigation. Components read it with `storeToRefs`; the guard and `publishing.ts` call `useAuthStore()` inside functions, never at import time.
 - **Route guard:** only routes with `meta.requiresAuth` (Profile) wait for the stored session to be restored, then send signed-out visitors to `/sign-in?redirect=…`. After signing in, only same-site paths are accepted as the return path. Explore and drafting a posting never require an account; publishing does (see [Publishing](#publishing)).
 - **Sign-up:** with email confirmation on, Supabase returns no session, so the page asks the user to confirm their email instead of treating them as signed in.
 - **Not authorization:** the guard only decides which page to show. Access to stored data must be enforced by Row Level Security. Only the publishable key is ever in the browser.
@@ -44,7 +45,7 @@ Vue SPA (Vercel)
 |---|---|---|
 | Components | Rendering, events, accessibility | SQL, secrets, authorization |
 | Feature data functions | Typed Supabase/RPC calls and mapping | Rendering |
-| Pinia (only if needed) | Shared UI state such as filters or the selected pin | Authoritative records |
+| Pinia stores (per feature) | Browser state shared across views: the auth session, the posting draft | Authoritative records, local UI state |
 | PostgreSQL / Supabase | Records, permissions, geo queries, atomic status changes | Presentation |
 | AI endpoint | Verifying caller and image, calling the model, validating output | Publishing unreviewed items |
 
@@ -69,7 +70,7 @@ Data flow: component → composable (only when useful) → typed data function �
 
 ## Publishing
 
-- **Draft state:** `PostingView` keeps the draft, its step and the publishing status in module scope, not per instance, so photos and text survive leaving the page, such as to sign in, and a publish in progress finishes off the page. It is memory only: reloading the tab discards it, and it is reset after publishing. Once its photo approach is chosen, it belongs to the account that started it, or, if a guest started it, to the account that signs in next; before that, it follows whoever is signed in, or no one. Anyone else, another account or a signed-out visitor, sees only a notice and a "Discard draft" button. Discarding also forgets the draft's uploaded photos, deleting those no unresolved attempt uses, best effort. The "published" confirmation is shown only to the account that published, and is replaced by an empty draft when the account changes.
+- **Draft state:** the `posting` Pinia store (`postingStore.ts`) keeps the draft, its step, its owner and the publishing status, with the publish, retry, stop and discard actions, so photos and text survive leaving the page, such as to sign in, and a publish in progress finishes off the page. It is memory only: reloading the tab discards it, and it is reset after publishing. Once its photo approach is chosen, it belongs to the account that started it, or, if a guest started it, to the account that signs in next; before that, it follows whoever is signed in, or no one. Anyone else, another account or a signed-out visitor, sees only a notice and a "Discard draft" button. Discarding also forgets the draft's uploaded photos, deleting those no unresolved attempt uses, best effort. The "published" confirmation is shown only to the account that published, and is replaced by an empty draft when the account changes.
 - **Signed out:** the review step links to sign-in with `redirect=/post`, which returns to the review. After confirming an email, the original tab receives the session and returns there too; the confirmation link's own tab starts with an empty draft.
 - **Display name:** chosen per posting and anonymous by default. When showing it and the account has no profile, the review step asks for a display name and creates the profile when publishing. An existing profile name is shown, never changed.
 - **Sequence** (`publishing.ts`): create the profile if needed → upload the active approach's photos in parallel → call `create_posting` with a new `crypto.randomUUID()` as the posting id. Steps are announced in a status region; errors in an alert, with the draft kept. One publish runs at a time.
