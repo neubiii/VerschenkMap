@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import * as L from 'leaflet'
 import {
   BookmarkCheckIcon,
@@ -27,6 +27,7 @@ import {
 
 const props = defineProps<{
   radius: DiscoveryRadius
+  search: string
 }>()
 
 const emit = defineEmits<{
@@ -61,7 +62,7 @@ const STATUS_MESSAGES: Record<LocationStatus, string> = {
 }
 
 type ListingsState =
-  { status: 'unconfigured' | 'loading' | 'failed' } | { status: 'loaded'; count: number }
+  { status: 'unconfigured' | 'loading' | 'failed' } | { status: 'loaded'; postings: Posting[] }
 
 const LISTINGS_MESSAGES: Record<Exclude<ListingsState['status'], 'loaded'>, string> = {
   unconfigured:
@@ -74,11 +75,36 @@ const container = useTemplateRef<HTMLDivElement>('container')
 const icons = useTemplateRef<HTMLSpanElement>('icons')
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
-const listings = ref<ListingsState>({ status: supabase ? 'loading' : 'unconfigured' })
+const listings = shallowRef<ListingsState>({ status: supabase ? 'loading' : 'unconfigured' })
+const normalizedSearch = computed(() => props.search.trim().toLowerCase())
+// The search filters the fetched postings locally, so typing never sends a request. A posting
+// matches, with all its items, when any of its items does.
+const matchingPostings = computed(() => {
+  const state = listings.value
+  if (state.status !== 'loaded') return []
+  const text = normalizedSearch.value
+  if (!text) return state.postings
+  return state.postings.filter(({ items }) =>
+    items.some(
+      ({ title, description }) =>
+        title.toLowerCase().includes(text) || description?.toLowerCase().includes(text),
+    ),
+  )
+})
 const listingsMessage = computed(() => {
   const state = listings.value
   if (state.status !== 'loaded') return LISTINGS_MESSAGES[state.status]
-  return state.count === 0 ? 'No free items in this area right now.' : ''
+  return state.postings.length === 0 ? 'No free items in this area right now.' : ''
+})
+// Only in a loaded area with postings, where no other listings message applies. Not announced: it
+// changes with every keystroke, while the header's count already announces each change in the
+// number of matches.
+const searchFeedback = computed(() => {
+  if (listingsMessage.value || !normalizedSearch.value) return ''
+  const count = matchingPostings.value.length
+  const search = `your search “${props.search.trim()}”.`
+  if (count === 0) return `No postings match ${search}`
+  return `${count} ${count === 1 ? 'posting matches' : 'postings match'} ${search}`
 })
 
 const POPUP_OPTIONS: L.PopupOptions = { className: 'listing-popup', minWidth: 240, maxWidth: 260 }
@@ -100,6 +126,8 @@ let map: L.Map | undefined
 let outsideShade: L.Polygon | undefined
 let discoveryCircle: L.Polygon | undefined
 let listingMarkers: L.LayerGroup | undefined
+// One marker per loaded posting, by posting id, whether or not the search currently shows it.
+let markers = new Map<string, L.Marker>()
 // One shared hover preview; it is non-interactive, so it can close as soon as the pointer leaves.
 let hoverPreview: L.Tooltip | undefined
 let canHover = false
@@ -234,14 +262,30 @@ function circleRing(center: L.LatLng, radius: number) {
   })
 }
 
+// Markers that still match stay on the map, so their open preview and focus survive typing.
+function showMatchingMarkers(matching: Posting[]) {
+  if (!listingMarkers) return
+  const shown = new Set(matching.map((posting) => posting.id))
+  for (const [id, marker] of markers) {
+    if (shown.has(id)) {
+      listingMarkers.addLayer(marker)
+    } else if (listingMarkers.hasLayer(marker)) {
+      // Removing a marker closes its popup, but not the hover preview the pointer may have left on it.
+      hoverPreview?.close()
+      listingMarkers.removeLayer(marker)
+    }
+  }
+  // Emitted from the same list the markers come from, so the header counts what the map shows.
+  emit('postingsShown', listings.value.status === 'loaded' ? matching.length : undefined)
+}
+
 // Markers of the previous area are removed at once, so the map and the count never show postings
 // from a different area or radius than the one requested.
 async function showListings() {
   if (!listingMarkers) return
-  // Removing a marker closes its popup, but not the hover preview the pointer may have left open.
   hoverPreview?.close()
   listingMarkers.clearLayers()
-  emit('postingsShown', undefined)
+  markers = new Map()
   listingsRequest?.abort()
   listingsRequest = undefined
   if (!supabase) return
@@ -259,9 +303,8 @@ async function showListings() {
   // A newer area or radius, or unmounting, replaced this request.
   if (request !== listingsRequest || !listingMarkers) return
   listingsRequest = undefined
-  for (const posting of postings) listingMarker(posting).addTo(listingMarkers)
-  listings.value = { status: 'loaded', count: postings.length }
-  emit('postingsShown', postings.length)
+  markers = new Map(postings.map((posting) => [posting.id, listingMarker(posting)]))
+  listings.value = { status: 'loaded', postings }
 }
 
 // The button disappears while loading, so focus moves to the map, where the results appear.
@@ -310,6 +353,8 @@ watch(
   () => props.radius,
   () => setDiscoveryArea(discoveryCenter),
 )
+
+watch(matchingPostings, showMatchingMarkers)
 
 onMounted(() => {
   if (!container.value) return
@@ -371,6 +416,7 @@ onBeforeUnmount(() => {
   outsideShade = undefined
   discoveryCircle = undefined
   listingMarkers = undefined
+  markers = new Map()
   hoverPreview = undefined
 })
 </script>
@@ -401,8 +447,9 @@ onBeforeUnmount(() => {
       <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
         {{ message }}
       </p>
-      <div :class="{ 'map-notice': listingsMessage }">
+      <div :class="{ 'map-notice': listingsMessage || searchFeedback }">
         <p class="listings-message" role="status">{{ listingsMessage }}</p>
+        <p v-if="searchFeedback" class="listings-message">{{ searchFeedback }}</p>
         <button
           v-if="listings.status === 'failed'"
           class="button notice-action"
@@ -656,7 +703,7 @@ onBeforeUnmount(() => {
   border-radius: 0.5rem;
 }
 
-/* Plays when a marker is created (on load, location or radius change), not continuously. */
+/* Plays when a marker appears (new results, or shown again by the search), not continuously. */
 @media (prefers-reduced-motion: no-preference) {
   .discovery-map :deep(.listing-marker::after) {
     position: absolute;
@@ -704,8 +751,10 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
+/* Wraps long search text instead of widening the notice. */
 .listings-message {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .notice-action {

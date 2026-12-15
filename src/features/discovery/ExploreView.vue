@@ -6,18 +6,27 @@ import DiscoveryMap from './DiscoveryMap.vue'
 import { DEFAULT_DISCOVERY_RADIUS, type DiscoveryRadius } from './discoveryRadius'
 
 const discoveryRadius = ref<DiscoveryRadius>(DEFAULT_DISCOVERY_RADIUS)
+const searchText = ref('')
 const postingCount = ref<number>()
 </script>
 
 <template>
   <DashboardLayout>
     <template #header>
-      <DashboardHeader v-model:radius="discoveryRadius" :posting-count="postingCount" />
+      <DashboardHeader
+        v-model:radius="discoveryRadius"
+        v-model:search="searchText"
+        :posting-count="postingCount"
+      />
     </template>
 
     <div class="explore">
       <h1 class="visually-hidden">Explore free items</h1>
-      <DiscoveryMap :radius="discoveryRadius" @postings-shown="postingCount = $event" />
+      <DiscoveryMap
+        :radius="discoveryRadius"
+        :search="searchText"
+        @postings-shown="postingCount = $event"
+      />
     </div>
   </DashboardLayout>
 </template>
