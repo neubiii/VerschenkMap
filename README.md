@@ -11,15 +11,14 @@ This is a learning and portfolio project, not a public product.
 - Map-centred dashboard: sidebar navigation (Explore, Post, Profile) and a search bar on desktop; a bottom navigation bar with the search directly above it on mobile.
 - Interactive Leaflet map with OpenStreetMap tiles, centred on the browser's location when permission is given.
 - Distance selector (1 km, 2.5 km or 5 km; 2.5 km by default). The map frames the selected area and shows the published postings inside it, with a count beside the selector. Selecting a marker shows its items, photos, pickup address, age and, if the donor chose, their display name.
+- Search by item title or description, case-insensitive, within the postings in the selected area. A posting stays on the map with all its items when any of them matches.
 - Accounts with email and password (Supabase Auth): sign up, sign in, sign out. The Profile page shows your account and requires signing in; exploring and drafting a posting don't.
 
 - Posting: up to 10 items with optional photos, then a pickup spot chosen on the map or from address suggestions while typing, with an editable address filled in from the pin. Publishing requires signing in, uploads the photos to Supabase Storage and saves the posting in one database transaction; the draft is kept while you sign in. Anonymous by default, or with a display name.
 
-Search is visible but not yet functional.
-
 **Planned**
 
-- Search and filter available items, including by distance.
+- Further filters for available items (not yet decided).
 - Upload one photo and let AI suggest an entry for each object in it.
 - Mark an item as taken so it disappears from the map, and optionally send the giver a thank-you message.
 

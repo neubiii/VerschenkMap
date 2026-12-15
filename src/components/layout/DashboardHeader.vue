@@ -11,6 +11,7 @@ defineProps<{
 }>()
 
 const radius = defineModel<DiscoveryRadius>('radius', { required: true })
+const search = defineModel<string>('search', { required: true })
 
 function formatRadius(meters: DiscoveryRadius) {
   return `${meters / 1000} km`
@@ -24,10 +25,10 @@ function formatRadius(meters: DiscoveryRadius) {
       <SearchIcon class="search-icon" :size="18" aria-hidden="true" />
       <input
         id="item-search"
+        v-model="search"
         class="search-input"
         type="search"
         placeholder="Search free items"
-        disabled
       />
       <label class="visually-hidden" for="discovery-radius">Distance</label>
       <select id="discovery-radius" v-model="radius" class="distance-select">
@@ -35,7 +36,11 @@ function formatRadius(meters: DiscoveryRadius) {
           {{ formatRadius(option) }}
         </option>
       </select>
-      <output v-if="postingCount !== undefined" class="posting-count" for="discovery-radius">
+      <output
+        v-if="postingCount !== undefined"
+        class="posting-count"
+        for="item-search discovery-radius"
+      >
         {{ postingCount }} {{ postingCount === 1 ? 'posting' : 'postings' }}
       </output>
     </div>
@@ -83,11 +88,6 @@ function formatRadius(meters: DiscoveryRadius) {
 
 .search-input::placeholder {
   color: var(--color-muted);
-  opacity: 1;
-}
-
-.search-input:disabled {
-  cursor: not-allowed;
   opacity: 1;
 }
 
