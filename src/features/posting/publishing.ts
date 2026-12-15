@@ -3,8 +3,7 @@ import { StorageApiError, type PostgrestError, type SupabaseClient } from '@supa
 import { createProfile } from '@/features/auth/profile'
 import { useAuthStore } from '@/features/auth/authStore'
 import { createTokenClient, supabase } from '@/supabase'
-
-const BUCKET = 'posting-images'
+import { PHOTO_BUCKET } from './postingDraft'
 
 // The extensions the bucket's upload policy allows, for each type in PHOTO_TYPES.
 const PHOTO_EXTENSIONS: Record<string, string> = {
@@ -93,7 +92,7 @@ function clientFor(userId: string) {
 function removePhotos(userId: string, paths: string[]) {
   if (!paths.length) return
   void clientFor(userId)
-    .storage.from(BUCKET)
+    .storage.from(PHOTO_BUCKET)
     .remove(paths)
     .catch(() => {})
 }
@@ -159,7 +158,7 @@ async function uploadPhotos(userId: string, files: File[], onProgress: (message:
   const report = () => onProgress(`Uploading photos: ${uploaded} of ${pending.length} done…`)
   if (pending.length) report()
 
-  const storage = clientFor(userId).storage.from(BUCKET)
+  const storage = clientFor(userId).storage.from(PHOTO_BUCKET)
   const results = await Promise.allSettled(
     pending.map(async ({ file, path }) => {
       // upsert stays off, so nothing is replaced.

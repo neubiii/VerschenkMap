@@ -8,13 +8,14 @@ import {
   ExternalLinkIcon,
   MapPinIcon,
   PackageIcon,
+  SignpostIcon,
   UserIcon,
 } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
+import { supabase } from '@/supabase'
 import type { DiscoveryRadius } from './discoveryRadius'
-import type { Posting } from './listing'
-import { nearbySamplePostings } from './sampleListings'
+import { fetchNearbyPostings, type Posting } from './listing'
 import {
   hoverCard,
   markerContent,
@@ -29,7 +30,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  postingsShown: [count: number]
+  // Undefined while no result is shown: loading, failed or not configured.
+  postingsShown: [count: number | undefined]
 }>()
 
 // Coarse positioning is enough for a discovery area of a few kilometres and resolves faster than
@@ -58,10 +60,26 @@ const STATUS_MESSAGES: Record<LocationStatus, string> = {
   timeout: `Finding your location took too long. ${FALLBACK_NOTE}`,
 }
 
+type ListingsState =
+  { status: 'unconfigured' | 'loading' | 'failed' } | { status: 'loaded'; count: number }
+
+const LISTINGS_MESSAGES: Record<Exclude<ListingsState['status'], 'loaded'>, string> = {
+  unconfigured:
+    'Free items can’t be shown: this copy of VerschenkMap isn’t connected to a Supabase project.',
+  loading: 'Loading free items…',
+  failed: 'Free items couldn’t be loaded. Check your connection and try again.',
+}
+
 const container = useTemplateRef<HTMLDivElement>('container')
 const icons = useTemplateRef<HTMLSpanElement>('icons')
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
+const listings = ref<ListingsState>({ status: supabase ? 'loading' : 'unconfigured' })
+const listingsMessage = computed(() => {
+  const state = listings.value
+  if (state.status !== 'loaded') return LISTINGS_MESSAGES[state.status]
+  return state.count === 0 ? 'No free items in this area right now.' : ''
+})
 
 const POPUP_OPTIONS: L.PopupOptions = { className: 'listing-popup', minWidth: 240, maxWidth: 260 }
 // More than half a marker, so markers at the edge of the area stay fully visible.
@@ -90,6 +108,8 @@ let markerSize = 0
 // Previews point at the marker's top edge. Leaflet reads this point each time it positions a
 // preview, so updating it in place follows the marker size.
 const previewAnchor = L.point(0, 0)
+// The nearby_postings request in flight, aborted when a newer one starts or the map unmounts.
+let listingsRequest: AbortController | undefined
 // Set while setDiscoveryArea's fitBounds runs, so its zoom isn't taken for the visitor's. An
 // animated fit starts zooming a frame later, so this lasts until the fit's moveend.
 let fittingArea = false
@@ -125,8 +145,7 @@ function listingIcon(posting: Posting) {
   })
 }
 
-// Only a rounded distance from the discovery centre: the preview says roughly where an object is
-// without suggesting a pickup address.
+// Rounded, since the discovery centre is itself approximate; the marker shows the exact spot.
 function approximateLocation(position: L.LatLngLiteral) {
   const meters = discoveryCenter.distanceTo(position)
   const from = status.value === 'located' ? 'from you' : "from the search area's centre"
@@ -154,8 +173,7 @@ function listingMarker(posting: Posting) {
   )
   marker.on({
     // Leaflet creates the marker's element, with role="button" and tabindex, only once the marker
-    // is on a map that has a view. On load that is after setDiscoveryArea's fitBounds, so the
-    // element doesn't exist yet when the marker is added.
+    // is on a map that has a view, so it doesn't exist before this event.
     add: () => {
       const button = marker.getElement()
       button?.setAttribute('aria-label', markerLabel(posting))
@@ -216,25 +234,51 @@ function circleRing(center: L.LatLng, radius: number) {
   })
 }
 
-function showListings() {
+// Markers of the previous area are removed at once, so the map and the count never show postings
+// from a different area or radius than the one requested.
+async function showListings() {
   if (!listingMarkers) return
   // Removing a marker closes its popup, but not the hover preview the pointer may have left open.
   hoverPreview?.close()
   listingMarkers.clearLayers()
-  const postings = nearbySamplePostings(discoveryCenter, props.radius)
+  emit('postingsShown', undefined)
+  listingsRequest?.abort()
+  listingsRequest = undefined
+  if (!supabase) return
+
+  const request = new AbortController()
+  listingsRequest = request
+  listings.value = { status: 'loading' }
+  let postings: Posting[]
+  try {
+    postings = await fetchNearbyPostings(discoveryCenter, props.radius, request.signal)
+  } catch {
+    if (request === listingsRequest) listings.value = { status: 'failed' }
+    return
+  }
+  // A newer area or radius, or unmounting, replaced this request.
+  if (request !== listingsRequest || !listingMarkers) return
+  listingsRequest = undefined
   for (const posting of postings) listingMarker(posting).addTo(listingMarkers)
+  listings.value = { status: 'loaded', count: postings.length }
   emit('postingsShown', postings.length)
 }
 
+// The button disappears while loading, so focus moves to the map, where the results appear.
+function retryListings() {
+  container.value?.focus({ preventScroll: true })
+  void showListings()
+}
+
 // Runs only for a new location or radius, never after the user pans or zooms, so manual
-// exploration is not undone.
+// exploration is not undone and panning or zooming never fetches postings.
 function setDiscoveryArea(center: L.LatLng) {
   if (!map || !outsideShade || !discoveryCircle) return
   discoveryCenter = center
   const ring = circleRing(center, props.radius)
   outsideShade.setLatLngs([WORLD, ring])
   discoveryCircle.setLatLngs(ring)
-  showListings()
+  void showListings()
   fittingArea = true
   map.fitBounds(center.toBounds(props.radius * 2), { padding: FIT_PADDING })
 }
@@ -320,6 +364,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  listingsRequest?.abort()
+  listingsRequest = undefined
   map?.remove()
   map = undefined
   outsideShade = undefined
@@ -343,16 +389,30 @@ onBeforeUnmount(() => {
       <PackageIcon data-icon="item" :size="16" aria-hidden="true" />
       <ClockIcon data-icon="age" :size="14" aria-hidden="true" />
       <MapPinIcon data-icon="distance" :size="14" aria-hidden="true" />
+      <SignpostIcon data-icon="address" :size="14" aria-hidden="true" />
       <UserIcon data-icon="poster" :size="14" aria-hidden="true" />
       <BookmarkIcon data-icon="save" :size="16" aria-hidden="true" />
       <BookmarkCheckIcon data-icon="saved" :size="16" aria-hidden="true" />
       <ExternalLinkIcon data-icon="external" :size="16" aria-hidden="true" />
     </span>
-    <!-- Always rendered so screen readers announce status changes; once located there is no
-      fallback to point out, so the text stays available only to assistive tech. -->
-    <p role="status" :class="status === 'located' ? 'visually-hidden' : 'location-notice'">
-      {{ message }}
-    </p>
+    <div class="map-notices">
+      <!-- Always rendered so screen readers announce status changes; once located there is no
+        fallback to point out, so the text stays available only to assistive tech. -->
+      <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
+        {{ message }}
+      </p>
+      <div :class="{ 'map-notice': listingsMessage }">
+        <p class="listings-message" role="status">{{ listingsMessage }}</p>
+        <button
+          v-if="listings.status === 'failed'"
+          class="button notice-action"
+          type="button"
+          @click="retryListings"
+        >
+          Try again
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -487,6 +547,33 @@ onBeforeUnmount(() => {
   padding-left: 1.125rem;
 }
 
+.discovery-map :deep(.listing-preview-items li + li) {
+  margin-top: 0.5rem;
+}
+
+.discovery-map :deep(.listing-item-title) {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* A fixed shape, so the preview has its final size before a photo loads and Leaflet pans the map
+   to fit it correctly. */
+.discovery-map :deep(.listing-photo) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  margin: 0.25rem 0 0.375rem;
+  object-fit: cover;
+  background: var(--color-sidebar);
+  border-radius: 0.375rem;
+}
+
+.discovery-map :deep(.listing-item-description) {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .discovery-map :deep(.listing-preview .listing-facts) {
   padding-top: 0.5rem;
   border-top: 1px solid var(--color-line);
@@ -594,13 +681,19 @@ onBeforeUnmount(() => {
   }
 }
 
-/* Top-right keeps it clear of the zoom control (top-left) and attribution (bottom-right). */
-.location-notice {
+/* Top-right keeps them clear of the zoom control (top-left) and attribution (bottom-right). */
+.map-notices {
   position: absolute;
   top: 0.625rem;
   right: 0.625rem;
   z-index: 1;
+  display: grid;
+  gap: 0.375rem;
+  justify-items: end;
   max-width: min(24rem, calc(100% - 4.5rem));
+}
+
+.map-notice {
   margin: 0;
   padding: 0.375rem 0.625rem;
   font-size: 0.875rem;
@@ -609,5 +702,13 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-line);
   border-radius: 0.5rem;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+.listings-message {
+  margin: 0;
+}
+
+.notice-action {
+  margin-top: 0.375rem;
 }
 </style>

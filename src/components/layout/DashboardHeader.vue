@@ -6,7 +6,7 @@ import {
 } from '@/features/discovery/discoveryRadius'
 
 defineProps<{
-  // Undefined until the map has placed its first markers.
+  // Undefined while the map shows no result: loading, failed or not configured.
   postingCount?: number
 }>()
 
@@ -36,7 +36,7 @@ function formatRadius(meters: DiscoveryRadius) {
         </option>
       </select>
       <output v-if="postingCount !== undefined" class="posting-count" for="discovery-radius">
-        {{ postingCount }} demo {{ postingCount === 1 ? 'posting' : 'postings' }}
+        {{ postingCount }} {{ postingCount === 1 ? 'posting' : 'postings' }}
       </output>
     </div>
   </header>
