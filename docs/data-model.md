@@ -2,12 +2,12 @@
 
 ## Current
 
-The schema is defined in `supabase/migrations/` (see below). Posting publishes through `create_posting`; Explore still shows demo data.
+The schema is defined in `supabase/migrations/` (see below). Posting publishes through `create_posting`; Explore reads through `nearby_postings`.
 
 - **Accounts:** Supabase Auth users (`auth.users`, email and password). The app reads only the signed-in user's own email, creation date, profile name and postings.
 - **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
 - **Discovery centre:** the browser's location, or a Mannheim development default.
-- **Demo listings:** a fixed sample of postings, each with one or more items, placed around the discovery centre (`src/features/discovery/sampleListings.ts`, typed by `listing.ts`). These are not real objects.
+- **Listings:** Explore's `Posting` and `ListingItem` types (`src/features/discovery/listing.ts`) map the `nearby_postings` rows; photo paths become public URLs of `posting-images`. A missing display name means the posting is anonymous.
 
 ## Schema
 

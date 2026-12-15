@@ -12,7 +12,7 @@ src/
   supabase.ts             # the Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, and token-bound clients for publishing
   components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
   components/map/         # mapDefaults: OSM tiles and the development fallback centre, shared by both maps
-  features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, demo listings
+  features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, listing (posting types and the nearby_postings call)
   features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; postingStore (draft and publishing lifecycle); publishing (uploads and create_posting)
   features/auth/          # authStore (session state), Supabase Auth calls, profile (display name), AuthView (sign in / sign up), ProfileView
 supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
@@ -57,7 +57,8 @@ Data flow: component → composable (only when useful) → typed data function �
 - **Leaflet** is used directly, without a Vue wrapper. Map objects are kept outside Vue reactivity, because proxying them breaks Leaflet's internals.
 - **Location:** the native Geolocation API is called once, at low accuracy. Until the browser provides a location, or if it never does, the map shows Mannheim, labelled as a development default. If the visitor drags, zooms or pans the map before the location arrives, it isn't used, so it never undoes their navigation. The real fallback behaviour is still undecided.
 - **Discovery area:** On load, after obtaining the user's location, and when the radius changes, `fitBounds()` frames the discovery area. The area is visualized using a polygon ring and an outside-shading polygon. Users can pan and zoom freely without changing the discovery centre or triggering another fit.
-- **Demo listings:** `sampleListings.ts` returns only postings inside the radius. The map draws one `divIcon` marker per posting, however many items it holds, and reports the number of postings shown, which the header displays.
+- **Postings:** `fetchNearbyPostings` (`listing.ts`) calls `nearby_postings` with the discovery centre and radius, so the database does the geographic filtering, and turns photo paths into public Storage URLs. `DiscoveryMap` fetches only from `setDiscoveryArea` (a new location or radius), never on pan or zoom. Each request aborts the previous one, and so does unmounting, so a late response never replaces newer results. Markers are cleared when a request starts, and the count is emitted only once the new markers are placed, so the header always counts what the map shows. A notice beside the location message covers loading, no postings, failure (with "Try again") and a missing Supabase configuration. One `divIcon` marker per posting, however many items it holds. No store or cache: the map owns this state.
+- **Previews:** built with DOM APIs in `postingPreview.ts`, so user text is never parsed as HTML. The selected preview shows the group photo or item photos, titles, descriptions, age, distance, the pickup address and the display name, or "Offered anonymously". Photos load lazily, only when a preview opens.
 - **Tiles:** standard OpenStreetMap tiles follow the OSM usage policy (single host, maximum zoom 19, visible attribution). They are fine for development only; a provider for a public demo is still open.
 
 ## Pickup location (posting draft)

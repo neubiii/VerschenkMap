@@ -2,7 +2,8 @@ import type { LatLngLiteral } from 'leaflet'
 import type { ListingItem, Posting } from './listing'
 import { isPostingSaved, toggleSavedPosting } from './savedPostings'
 
-export type IconName = 'item' | 'age' | 'distance' | 'poster' | 'save' | 'saved' | 'external'
+export type IconName =
+  'item' | 'age' | 'distance' | 'address' | 'poster' | 'save' | 'saved' | 'external'
 
 // Returns a copy of one of the icons DiscoveryMap renders hidden: Leaflet creates this content
 // outside Vue's rendering, so the icon components can't be used here directly.
@@ -11,8 +12,8 @@ export type IconFactory = (name: IconName) => Node | string
 const DAY = 86_400_000
 const ITEM_NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
 
-// Built with DOM APIs rather than HTML strings, so listing titles and poster names are never
-// parsed as HTML.
+// Built with DOM APIs rather than HTML strings, so titles, descriptions, addresses and poster names
+// are never parsed as HTML.
 function element<Tag extends keyof HTMLElementTagNameMap>(
   tag: Tag,
   className: string,
@@ -52,11 +53,15 @@ export function previewTitle(posting: Posting) {
   return others.length === 0 ? item.title : itemCountText(posting.items.length)
 }
 
+function typeLabel(posting: Posting) {
+  return posting.items.length === 1 ? 'Free item' : 'Free items'
+}
+
 export function markerLabel(posting: Posting) {
   const posted = `posted ${postingAge(posting.createdAt)}`
   const [item, ...others] = posting.items
-  if (others.length === 0) return `Demo item: ${item.title}, ${posted}`
-  return `Demo items, ${itemCountText(posting.items.length)}: ${itemNames(posting.items)}, ${posted}`
+  if (others.length === 0) return `${typeLabel(posting)}: ${item.title}, ${posted}`
+  return `${typeLabel(posting)}, ${itemCountText(posting.items.length)}: ${itemNames(posting.items)}, ${posted}`
 }
 
 export function markerContent(posting: Posting, icon: IconFactory) {
@@ -70,8 +75,12 @@ function postingFacts(posting: Posting, distance: string, icon: IconFactory) {
   const facts: [IconName, string][] = [
     ['age', `Posted ${postingAge(posting.createdAt)}`],
     ['distance', distance],
-    ['poster', posting.posterName ? `Offered by ${posting.posterName}` : 'Offered anonymously'],
   ]
+  if (posting.pickupAddress) facts.push(['address', `Pickup: ${posting.pickupAddress}`])
+  facts.push([
+    'poster',
+    posting.posterName ? `Offered by ${posting.posterName}` : 'Offered anonymously',
+  ])
   return element(
     'ul',
     'listing-facts',
@@ -79,7 +88,8 @@ function postingFacts(posting: Posting, distance: string, icon: IconFactory) {
   )
 }
 
-// Coordinates only: the map app shows the point without the app claiming an address for it.
+// Coordinates rather than the address: the pin is authoritative, and the address is the donor's own
+// text.
 function googleMapsUrl({ lat, lng }: LatLngLiteral) {
   const url = new URL('https://www.google.com/maps/search/')
   url.searchParams.set('api', '1')
@@ -108,21 +118,47 @@ function postingActions(posting: Posting, icon: IconFactory) {
   directions.target = '_blank'
   directions.rel = 'noopener noreferrer'
 
-  const demoNote = element('p', 'listing-note', 'Demo coordinates, not a real pickup location.')
-  return element('div', 'listing-actions', save, directions, saveStatus, demoNote)
+  return element('div', 'listing-actions', save, directions, saveStatus)
+}
+
+// Only created when a preview opens, and loaded lazily, so markers alone download no photos.
+function photo(url: string, alt: string) {
+  const image = element('img', 'listing-photo')
+  image.src = url
+  image.alt = alt
+  image.loading = 'lazy'
+  image.decoding = 'async'
+  return image
+}
+
+// Photos and descriptions are optional.
+function itemDetails(item: ListingItem) {
+  const details: Node[] = []
+  if (item.photoUrl) details.push(photo(item.photoUrl, `Photo of ${item.title}`))
+  if (item.description) details.push(element('p', 'listing-item-description', item.description))
+  return details
 }
 
 // The selected preview (popup): every item and the actions.
 export function postingPreview(posting: Posting, distance: string, icon: IconFactory) {
+  const [item, ...others] = posting.items
   const preview = element(
     'div',
     'listing-preview',
-    element('p', 'listing-preview-type', posting.items.length === 1 ? 'Demo item' : 'Demo items'),
+    element('p', 'listing-preview-type', typeLabel(posting)),
     element('h2', 'listing-preview-title', previewTitle(posting)),
   )
-  if (posting.items.length > 1) {
-    const names = posting.items.map((item) => element('li', '', item.title))
-    preview.append(element('ul', 'listing-preview-items', ...names))
+  // A posting has either a group photo or item photos, never both.
+  if (posting.groupPhotoUrl) {
+    preview.append(photo(posting.groupPhotoUrl, `Photo of ${itemNames(posting.items)}`))
+  }
+  if (others.length === 0) {
+    preview.append(...itemDetails(item))
+  } else {
+    const entries = posting.items.map((entry) =>
+      element('li', '', element('p', 'listing-item-title', entry.title), ...itemDetails(entry)),
+    )
+    preview.append(element('ul', 'listing-preview-items', ...entries))
   }
   preview.append(postingFacts(posting, distance, icon), postingActions(posting, icon))
   return preview

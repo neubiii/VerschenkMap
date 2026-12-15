@@ -137,9 +137,7 @@ function chooseApproach(next: PhotoApproach) {
           <CircleCheckIcon :size="22" aria-hidden="true" />
           Your items are published.
         </p>
-        <p class="hint">
-          They aren’t on the Explore map yet, because it still shows demo listings.
-        </p>
+        <p class="hint">People nearby can now find them on the Explore map.</p>
         <button class="button button-primary" type="button" @click="step = 'choose'">
           Post more items
         </button>

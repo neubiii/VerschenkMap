@@ -21,6 +21,9 @@ export const MAX_ITEMS = 10
 export const TITLE_MAX_LENGTH = 80
 export const DESCRIPTION_MAX_LENGTH = 500
 
+// The public Storage bucket for group and item photos, declared in supabase/config.jsonc.
+export const PHOTO_BUCKET = 'posting-images'
+
 // Must match allowed_mime_types and file_size_limit (5 MiB) of the posting-images bucket in
 // supabase/config.jsonc, which Storage enforces.
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
