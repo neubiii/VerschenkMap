@@ -13,7 +13,7 @@ src/
   components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
   components/map/         # mapDefaults: OSM tiles and the development fallback centre, shared by both maps
   features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, listing (posting types and the nearby_postings call)
-  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; postingStore (draft and publishing lifecycle); publishing (uploads and create_posting)
+  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; postingStore (draft and publishing lifecycle); publishing (uploads and create_posting); MyPostings and ownPostings (the signed-in account's postings, shown on Profile)
   features/auth/          # authStore (session state), Supabase Auth calls, profile (display name), AuthView (sign in / sign up), ProfileView
 supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
 supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies, create_posting (see data model)
@@ -79,6 +79,13 @@ Data flow: component → composable (only when useful) → typed data function �
 - **Sequence** (`publishing.ts`): create the profile if needed → upload the active approach's photos in parallel → call `create_posting` with a new `crypto.randomUUID()` as the posting id. Steps are announced in a status region; errors in an alert, with the draft kept. One publish runs at a time.
 - **Unclear outcome:** only success that returns the sent posting id counts as published. Only error codes known to mean nothing was created (sign-in rejected, `create_posting`'s own input, photo and uniqueness errors, a missing function) fail the first call, with the draft kept editable. Any other answer, no answer, or any error on a retry leaves the attempt pending, and its photos are never deleted: the draft is locked, and "Try again" resends the same call with the same id, which the database creates at most once. "Stop trying and edit" ends the wait without claiming that what was sent is cancelled.
 - **Account binding:** profile creation, uploads, cleanup and `create_posting` go through a client created with the SDK's `accessToken` option. It takes each request's token from the app's session, refreshed as usual, and sends nothing while another account, or none, is signed in. So every request runs as the account that started publishing, or not at all.
+
+## My postings
+
+- **Where:** a "My postings" section on Profile (`MyPostings.vue`), read-only for now.
+- **Query:** `fetchOwnPostings` (`ownPostings.ts`) reads `postings` with embedded `posting_items` in one request, never `nearby_postings`, so it's independent of location and radius. RLS limits rows to the signed-in account; an explicit `owner_id` filter repeats this so the index is used. Postings newest first, items in `sort_order`. Photo paths become public URLs with Explore's `photoUrl`.
+- **Account safety:** the section watches the signed-in account's id. Each change, retry or unmount aborts the request in flight and resets to loading first, and a late response from an older request is ignored, so one account's postings are never shown to another.
+- **Not shown:** the pickup coordinates, because PostgREST returns the `geography` column as WKB; the written address is shown, or a note that there is none.
 
 ## Planned flows and constraints
 
