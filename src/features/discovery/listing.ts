@@ -34,7 +34,7 @@ type NearbyPostingRow = {
   items: { id: string; title: string; description: string | null; photo_path: string | null }[]
 }
 
-function photoUrl(path: string | null) {
+export function photoUrl(path: string | null) {
   if (!path || !supabase) return undefined
   return supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl
 }

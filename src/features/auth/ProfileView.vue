@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { LogOutIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
+import MyPostings from '@/features/posting/MyPostings.vue'
 import { authErrorMessage, signOut } from './auth'
 import { useAuthStore } from './authStore'
 
@@ -67,6 +68,8 @@ async function handleSignOut() {
           </button>
           <p v-if="signOutError" class="field-error" role="alert">{{ signOutError }}</p>
         </div>
+
+        <MyPostings />
       </template>
     </div>
   </DashboardLayout>
