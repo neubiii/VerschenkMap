@@ -9,11 +9,11 @@ src/
   main.ts                 # installs Pinia, starts the auth store, then installs the router
   App.vue                 # renders the current route
   router.ts               # Vue Router: / (Explore), /post, /profile, /sign-in, /sign-up
-  supabase.ts             # the Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, and token-bound clients for publishing
+  supabase.ts             # the Supabase client, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, and accountClient for requests bound to one account
   components/layout/      # DashboardLayout (sidebar + optional header slot), AppSidebar, DashboardHeader
   components/map/         # mapDefaults: OSM tiles and the development fallback centre, shared by both maps
   features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content), discoveryRadius, saved postings, listing (posting types and the nearby_postings call)
-  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; postingStore (draft and publishing lifecycle); publishing (uploads and create_posting); MyPostings and ownPostings (the signed-in account's postings, shown on Profile)
+  features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; postingStore (draft and publishing lifecycle); publishing (uploads and create_posting); MyPostings, OwnPostingCard, OwnPostingItem and ownPostings (the signed-in account's postings on Profile: reading, editing, withdrawing)
   features/auth/          # authStore (session state), Supabase Auth calls, profile (display name), AuthView (sign in / sign up), ProfileView
 supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
 supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies, create_posting (see data model)
@@ -78,13 +78,17 @@ Data flow: component → composable (only when useful) → typed data function �
 - **Display name:** chosen per posting and anonymous by default. When showing it and the account has no profile, the review step asks for a display name and creates the profile when publishing. An existing profile name is shown, never changed.
 - **Sequence** (`publishing.ts`): create the profile if needed → upload the active approach's photos in parallel → call `create_posting` with a new `crypto.randomUUID()` as the posting id. Steps are announced in a status region; errors in an alert, with the draft kept. One publish runs at a time.
 - **Unclear outcome:** only success that returns the sent posting id counts as published. Only error codes known to mean nothing was created (sign-in rejected, `create_posting`'s own input, photo and uniqueness errors, a missing function) fail the first call, with the draft kept editable. Any other answer, no answer, or any error on a retry leaves the attempt pending, and its photos are never deleted: the draft is locked, and "Try again" resends the same call with the same id, which the database creates at most once. "Stop trying and edit" ends the wait without claiming that what was sent is cancelled.
-- **Account binding:** profile creation, uploads, cleanup and `create_posting` go through a client created with the SDK's `accessToken` option. It takes each request's token from the app's session, refreshed as usual, and sends nothing while another account, or none, is signed in. So every request runs as the account that started publishing, or not at all.
+- **Account binding:** profile creation, uploads, cleanup and `create_posting` go through `accountClient(userId)` (`supabase.ts`), a client created with the SDK's `accessToken` option. It takes each request's token from the app's session, refreshed as usual, and sends nothing while another account, or none, is signed in. So every request runs as the account that started publishing, or not at all. My postings uses the same client.
 
 ## My postings
 
-- **Where:** a "My postings" section on Profile (`MyPostings.vue`), read-only for now.
+- **Where:** a "My postings" section on Profile. `MyPostings.vue` loads the list and shows notices; `OwnPostingCard.vue` shows one posting with its details form and withdrawal; `OwnPostingItem.vue` shows and edits one item.
 - **Query:** `fetchOwnPostings` (`ownPostings.ts`) reads `postings` with embedded `posting_items` in one request, never `nearby_postings`, so it's independent of location and radius. RLS limits rows to the signed-in account; an explicit `owner_id` filter repeats this so the index is used. Postings newest first, items in `sort_order`. Photo paths become public URLs with Explore's `photoUrl`.
-- **Account safety:** the section watches the signed-in account's id. Each change, retry or unmount aborts the request in flight and resets to loading first, and a late response from an older request is ignored, so one account's postings are never shown to another.
+- **Editing:** an item's title and description, and a posting's pickup address and name choice, each save separately with one update, so there is no partial "save all". Limits are the posting form's; empty optional text is stored as null. Showing the name without a profile asks for a display name and creates the profile first, as publishing does. The pin and photos can't be changed.
+- **Withdrawal:** after an inline confirmation, the posting is deleted directly under RLS; the database deletes its items and photo references with it. Only after the deletion is confirmed are its photos deleted from Storage, which the references prevented until then. A failed photo deletion is reported separately and leaves the posting withdrawn.
+- **Confirmed outcomes:** each update or delete returns the changed row, and only exactly one row counts as success; the returned values are then applied to the newest shown data of that posting. Values the table's checks reject change nothing, so the form stays open with an error. Any other answer leaves the outcome unknown: the postings are read again, photos are kept, and a notice says whether that read worked.
+- **One change per posting:** while an item save, details save or withdrawal of a posting runs, the card blocks its other saves and the withdrawal, so their answers can't interleave. Other postings stay usable.
+- **Account safety:** every read and change goes through `accountClient` with the id of the account the postings were loaded for, so a change started before an account switch is sent as its original account or not at all. The section watches the signed-in account's id; each change, retry or unmount aborts the read in flight and resets to loading first, and late responses are ignored, so one account's postings are never shown to another.
 - **Not shown:** the pickup coordinates, because PostgREST returns the `geography` column as WKB; the written address is shown, or a note that there is none.
 
 ## Planned flows and constraints

@@ -13,7 +13,7 @@ This is a learning and portfolio project, not a public product.
 - Distance selector (1 km, 2.5 km or 5 km; 2.5 km by default). The map frames the selected area and shows the published postings inside it, with a count beside the selector. Selecting a marker shows its items, photos, pickup address, age and, if the donor chose, their display name.
 - Search by item title or description, case-insensitive, within the postings in the selected area. A posting stays on the map with all its items when any of them matches.
 - Accounts with email and password (Supabase Auth): sign up, sign in, sign out. The Profile page shows your account and requires signing in; exploring and drafting a posting don't.
-- My postings on the Profile page: your published postings, newest first, with their items, photos, pickup address, publication date and item status. Read-only for now.
+- My postings on the Profile page: your published postings, newest first, with their items, photos, pickup address, publication date and item status. You can edit item titles and descriptions, the pickup address and whether your name is shown, or withdraw a posting permanently, which also deletes its photos.
 
 - Posting: up to 10 items with optional photos, then a pickup spot chosen on the map or from address suggestions while typing, with an editable address filled in from the pin. Publishing requires signing in, uploads the photos to Supabase Storage and saves the posting in one database transaction; the draft is kept while you sign in. Anonymous by default, or with a display name.
 

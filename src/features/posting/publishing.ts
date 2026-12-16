@@ -1,8 +1,8 @@
 import type { LatLngLiteral } from 'leaflet'
-import { StorageApiError, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js'
+import { StorageApiError, type PostgrestError } from '@supabase/supabase-js'
 import { createProfile } from '@/features/auth/profile'
 import { useAuthStore } from '@/features/auth/authStore'
-import { createTokenClient, supabase } from '@/supabase'
+import { accountClient } from '@/supabase'
 import { PHOTO_BUCKET } from './postingDraft'
 
 // The extensions the bucket's upload policy allows, for each type in PHOTO_TYPES.
@@ -56,42 +56,23 @@ export type PublishState =
 // A failure with a message for the user, before create_posting was called.
 class PublishError extends Error {}
 
-// Every publishing request goes through this client, bound to the account that started publishing,
-// so another tab signing out or switching accounts can't make it run as someone else.
-let account: { userId: string; client: SupabaseClient } | undefined
-
 // Photos uploaded by attempts that failed, reused when publishing again so they aren't uploaded
 // twice. Per account, since only the uploader can use or delete them. `reserved` holds the paths of
 // attempts whose outcome isn't known, also after "Stop trying": such a call may still create its
 // posting, so its photos are never deleted.
 let uploads: { userId: string; paths: Map<File, string>; reserved: Set<string> } | undefined
 
+// Every request below goes through accountClient, so it is sent as the account that started
+// publishing or not at all.
 function isSignedIn(userId: string) {
   return useAuthStore().currentUser?.id === userId
-}
-
-// The account's current access token, refreshed by the app's session when needed. Throws, so the
-// request isn't sent, while no one or another account is signed in.
-async function accessTokenOf(userId: string) {
-  if (!supabase) throw new Error('Supabase is not configured.')
-  const { data } = await supabase.auth.getSession()
-  if (data.session?.user.id !== userId)
-    throw new Error('Not signed in with the publishing account.')
-  return data.session.access_token
-}
-
-function clientFor(userId: string) {
-  if (account?.userId !== userId) {
-    account = { userId, client: createTokenClient(() => accessTokenOf(userId)) }
-  }
-  return account.client
 }
 
 // Best effort: a failure leaves an unused file behind, which costs only space. The database refuses
 // to delete a photo that a posting uses.
 function removePhotos(userId: string, paths: string[]) {
   if (!paths.length) return
-  void clientFor(userId)
+  void accountClient(userId)
     .storage.from(PHOTO_BUCKET)
     .remove(paths)
     .catch(() => {})
@@ -111,7 +92,7 @@ export function discardUploads() {
 async function saveDisplayName(userId: string, displayName: string) {
   let created: boolean
   try {
-    created = await createProfile(clientFor(userId), displayName)
+    created = await createProfile(accountClient(userId), displayName)
   } catch {
     throw new PublishError(
       isSignedIn(userId) ? 'Your display name couldn’t be saved.' : NOT_SIGNED_IN_AS_PUBLISHER,
@@ -158,7 +139,7 @@ async function uploadPhotos(userId: string, files: File[], onProgress: (message:
   const report = () => onProgress(`Uploading photos: ${uploaded} of ${pending.length} done…`)
   if (pending.length) report()
 
-  const storage = clientFor(userId).storage.from(PHOTO_BUCKET)
+  const storage = accountClient(userId).storage.from(PHOTO_BUCKET)
   const results = await Promise.allSettled(
     pending.map(async ({ file, path }) => {
       // upsert stays off, so nothing is replaced.
@@ -237,7 +218,7 @@ async function send(attempt: PendingAttempt, isRetry: boolean): Promise<PublishO
   let data: unknown
   let error: PostgrestError | null
   try {
-    ;({ data, error } = await clientFor(attempt.userId).rpc('create_posting', attempt.args))
+    ;({ data, error } = await accountClient(attempt.userId).rpc('create_posting', attempt.args))
   } catch {
     // The SDK reports failures in its result, so this is unexpected; the call may have gone out.
     return pending(attempt, 'Something unexpected happened while publishing.')

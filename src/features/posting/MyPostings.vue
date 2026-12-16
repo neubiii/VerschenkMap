@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { MapPinIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
+import { RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
-import { fetchOwnPostings, type ItemStatus, type OwnPosting } from './ownPostings'
+import OwnPostingCard from './OwnPostingCard.vue'
+import { fetchOwnPostings, type OwnPosting } from './ownPostings'
 
-type PostingsState = { status: 'loading' | 'failed' } | { status: 'loaded'; postings: OwnPosting[] }
-
-const STATUS_LABELS: Record<ItemStatus, string> = { available: 'Available' }
+// `userId` is the account the postings belong to; their cards send every change as that account.
+type PostingsState =
+  { status: 'loading' | 'failed' } | { status: 'loaded'; userId: string; postings: OwnPosting[] }
 
 const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const state = shallowRef<PostingsState>({ status: 'loading' })
+// The outcome of a withdrawal or an unconfirmed change, whose card is gone afterwards.
+const notice = ref('')
 // The request in flight, aborted when a newer one starts or this section unmounts.
 let request: AbortController | undefined
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
 
 const statusMessage = computed(() => {
   const current = state.value
@@ -27,37 +28,77 @@ const statusMessage = computed(() => {
   return `${count} ${count === 1 ? 'posting' : 'postings'}, newest first.`
 })
 
-function itemCount(posting: OwnPosting) {
-  const count = posting.items.length
-  return `${count} ${count === 1 ? 'item' : 'items'}`
-}
-
 // Resets to loading first, so one account's postings are never shown while another's load.
-async function loadPostings() {
+// Returns whether the postings loaded, or undefined if a newer read or account replaced this one.
+async function loadPostings(): Promise<boolean | undefined> {
   request?.abort()
   request = undefined
   state.value = { status: 'loading' }
   const userId = currentUser.value?.id
-  if (!userId) return
+  if (!userId) return undefined
 
   const current = new AbortController()
   request = current
   try {
     const postings = await fetchOwnPostings(userId, current.signal)
-    if (current === request) state.value = { status: 'loaded', postings }
+    if (current !== request) return undefined
+    state.value = { status: 'loaded', userId, postings }
+    return true
   } catch {
-    if (current === request) state.value = { status: 'failed' }
+    if (current !== request) return undefined
+    state.value = { status: 'failed' }
+    return false
   }
+}
+
+function updatePosting(id: string, update: (posting: OwnPosting) => OwnPosting) {
+  const current = state.value
+  if (current.status !== 'loaded') return
+  const postings = current.postings.map((posting) =>
+    posting.id === id ? update(posting) : posting,
+  )
+  state.value = { ...current, postings }
+}
+
+// Its card disappears, so focus moves to the heading, next to the notice.
+function removePosting(id: string, photosRemoved: boolean) {
+  const current = state.value
+  if (current.status !== 'loaded') return
+  state.value = { ...current, postings: current.postings.filter((posting) => posting.id !== id) }
+  notice.value = photosRemoved
+    ? 'Posting withdrawn.'
+    : 'Posting withdrawn. Its photos couldn’t be deleted, so they may stay reachable at their old links.'
+  heading.value?.focus()
+}
+
+// Reading the postings again shows what was actually saved. The notice waits for the read, so it
+// says whether that worked; a read replaced by a newer one or another account sets none.
+async function reconcile() {
+  notice.value = ''
+  heading.value?.focus()
+  const loaded = await loadPostings()
+  if (loaded === undefined) return
+  notice.value = loaded
+    ? 'Your change couldn’t be confirmed, so your postings were loaded again to show their current state.'
+    : 'Your change couldn’t be confirmed, and your postings couldn’t be loaded again to check it.'
 }
 
 // The retry button disappears while loading, so focus moves to the section heading.
 function retry() {
+  notice.value = ''
   heading.value?.focus()
   void loadPostings()
 }
 
 // Also when another account signs in, for example in another tab.
-watch(() => currentUser.value?.id, loadPostings, { immediate: true })
+watch(
+  () => currentUser.value?.id,
+  () => {
+    notice.value = ''
+    void loadPostings()
+  },
+  { immediate: true },
+)
 
 onBeforeUnmount(() => {
   request?.abort()
@@ -70,7 +111,10 @@ onBeforeUnmount(() => {
     <h2 id="my-postings-heading" ref="heading" class="my-postings-title" tabindex="-1">
       My postings
     </h2>
-    <p class="hint" role="status">{{ statusMessage }}</p>
+    <div>
+      <p class="hint" role="status">{{ statusMessage }}</p>
+      <p class="notice" role="status">{{ notice }}</p>
+    </div>
 
     <div v-if="state.status === 'failed'" class="postings-error">
       <p class="field-error" role="alert">
@@ -93,47 +137,13 @@ onBeforeUnmount(() => {
 
     <ol v-else-if="state.status === 'loaded'" class="postings">
       <li v-for="posting in state.postings" :key="posting.id">
-        <article class="panel posting" :aria-labelledby="`posting-${posting.id}`">
-          <div>
-            <h3 :id="`posting-${posting.id}`" class="posting-title">
-              Published {{ dateFormat.format(posting.createdAt) }}
-            </h3>
-            <p class="hint">{{ itemCount(posting) }}</p>
-          </div>
-
-          <img
-            v-if="posting.groupPhotoUrl"
-            class="posting-photo"
-            :src="posting.groupPhotoUrl"
-            alt="Your photo of all items"
-            loading="lazy"
-            decoding="async"
-          />
-
-          <ol class="posting-items">
-            <li v-for="item in posting.items" :key="item.id" class="posting-item">
-              <img
-                v-if="item.photoUrl"
-                class="item-photo"
-                :src="item.photoUrl"
-                :alt="`Your photo of ${item.title}`"
-                loading="lazy"
-                decoding="async"
-              />
-              <div class="item-text">
-                <h4 class="item-title">{{ item.title }}</h4>
-                <p v-if="item.description" class="item-description">{{ item.description }}</p>
-                <p class="item-status">{{ STATUS_LABELS[item.status] }}</p>
-              </div>
-            </li>
-          </ol>
-
-          <p class="posting-pickup">
-            <MapPinIcon :size="16" aria-hidden="true" />
-            <span v-if="posting.pickupAddress">Pickup: {{ posting.pickupAddress }}</span>
-            <span v-else>No pickup address. Finders see the pickup spot as a pin on the map.</span>
-          </p>
-        </article>
+        <OwnPostingCard
+          :user-id="state.userId"
+          :posting="posting"
+          @updated="updatePosting(posting.id, $event)"
+          @withdrawn="removePosting(posting.id, $event)"
+          @unconfirmed="reconcile"
+        />
       </li>
     </ol>
   </section>
@@ -153,9 +163,14 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 
-/* Focus is moved here after "Try again"; it is not a control, so it needs no focus ring. */
+/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
 .my-postings-title:focus {
   outline: none;
+}
+
+.notice {
+  margin: 0;
+  font-weight: 600;
 }
 
 .postings-error {
@@ -177,110 +192,9 @@ onBeforeUnmount(() => {
   list-style: none;
 }
 
-.posting {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.posting-title {
-  margin: 0;
-  font-size: 1.0625rem;
-  line-height: 1.3;
-}
-
-/* A fixed shape, so the card has its final size before the photo loads. */
-.posting-photo {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  max-height: 18rem;
-  object-fit: contain;
-  background: var(--color-sidebar);
-  border-radius: 0.5rem;
-}
-
-.posting-items {
-  display: grid;
-  gap: 0.75rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.posting-item {
-  display: flex;
-  gap: 0.875rem;
-  align-items: flex-start;
-}
-
-.posting-item + .posting-item {
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--color-line);
-}
-
-.item-photo {
-  flex-shrink: 0;
-  width: 6rem;
-  height: 6rem;
-  object-fit: cover;
-  background: var(--color-sidebar);
-  border-radius: 0.5rem;
-}
-
-.item-text {
-  min-width: 0;
-}
-
-.item-title {
-  margin: 0;
-  font-size: 1rem;
-  overflow-wrap: anywhere;
-}
-
-/* Keeps the line breaks the poster typed. */
-.item-description {
-  margin: 0.125rem 0 0;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.item-status {
-  display: inline-block;
-  margin: 0.375rem 0 0;
-  padding: 0 0.5rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--color-marker-item);
-  border: 1px solid currentcolor;
-  border-radius: 999px;
-}
-
-.posting-pickup {
-  display: flex;
-  gap: 0.375rem;
-  align-items: flex-start;
-  margin: 0;
-  padding-top: 0.75rem;
-  font-size: 0.875rem;
-  color: var(--color-muted);
-  overflow-wrap: anywhere;
-  border-top: 1px solid var(--color-line);
-}
-
-/* Aligns the icon with the first line of text. */
-.posting-pickup svg {
-  flex-shrink: 0;
-  margin-top: 0.1875rem;
-}
-
 @media (width < 48rem) {
   .my-postings {
     margin-top: 1.5rem;
-  }
-
-  .item-photo {
-    width: 4.5rem;
-    height: 4.5rem;
   }
 }
 </style>
