@@ -74,6 +74,8 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 
 **Uploads** (`src/features/posting/publishing.ts`): only when publishing, and only the photos of the active photo approach. Each file is named `${crypto.randomUUID()}.${extension}`, with the extension taken from the MIME type (`image/jpeg` → `jpg`, `image/png` → `png`, `image/webp` → `webp`), uploaded with `upsert: false`, and its name, without the bucket, is the photo path. After a failed publish, the uploads are kept in memory for the next try; any no longer in the draft are deleted then, and all of them when the draft is discarded, best effort. Photos of an attempt whose outcome is unknown are never deleted, since it may still create its posting. They, uploads whose deletion fails, and uploads of an account that is no longer signed in stay unused in the bucket.
 
+**Withdrawal** (`src/features/posting/ownPostings.ts`): the owner deletes the posting, which deletes its photo references, then its photos. Photos are deleted only after the posting's deletion is confirmed; if it isn't, or the photo deletion fails, they stay in the bucket.
+
 ## Creating postings
 
 `create_posting(posting_id, latitude, longitude, pickup_address, show_display_name, group_photo_path, items)` returns the posting's id (`20261209130000_create_posting_with_client_id.sql` replaced the version without `posting_id`). The client uploads photos first; uploads aren't part of the transaction, so a failed publish leaves them unused, to retry with or delete.
@@ -98,7 +100,7 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 - **Taken:** a scoped atomic RPC changes an item from available to taken, with a conflict if it's already taken. There is no general status update right.
 - **Thank-you messages:** a `thank_you_messages` table (`id`, `posting_item_id`, `sender_id` nullable, `message`, `created_at`). Messages are one-way; the recipient is derived from the posting owner and never exposed to the sender.
 - **AI analysis** (`analyzeItems`): verifies access to the image and never auto-publishes.
-- **Open:** whether marking taken and thanking require an account; categories and filter fields; further photo rules; removing photos of withdrawn postings.
+- **Open:** whether marking taken and thanking require an account; categories and filter fields; further photo rules.
 
 ## Geo queries
 

@@ -216,11 +216,6 @@ function next() {
   border: 0;
 }
 
-.optional {
-  font-weight: 400;
-  color: var(--color-muted);
-}
-
 .item-list {
   display: grid;
   gap: 0.75rem;
@@ -248,35 +243,6 @@ function next() {
   justify-self: end;
   margin-top: 0.75rem;
   font-size: 0.875rem;
-}
-
-.choice {
-  display: flex;
-  gap: 0.75rem;
-  align-items: flex-start;
-  margin-top: 0.5rem;
-  padding: 0.625rem 0.75rem;
-  cursor: pointer;
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
-}
-
-.choice:has(input:checked) {
-  background: var(--color-sidebar);
-  border-color: var(--color-ink);
-}
-
-.choice input {
-  flex-shrink: 0;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin: 0.1875rem 0 0;
-  accent-color: var(--color-ink);
-}
-
-.choice-label {
-  display: block;
-  font-weight: 600;
 }
 
 .form-actions {
