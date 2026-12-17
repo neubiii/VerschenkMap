@@ -55,9 +55,13 @@ const mutating = ref(false)
 
 const elementId = (part: string) => `posting-${props.posting.id}-${part}`
 
+const takenCount = computed(
+  () => props.posting.items.filter((item) => item.status === 'taken').length,
+)
 const itemCount = computed(() => {
   const count = props.posting.items.length
-  return `${count} ${count === 1 ? 'item' : 'items'}`
+  const items = `${count} ${count === 1 ? 'item' : 'items'}`
+  return takenCount.value ? `${items}, ${takenCount.value} taken` : items
 })
 const needsDisplayName = computed(
   () =>
@@ -81,12 +85,25 @@ async function loadProfile() {
   }
 }
 
-function saveItemChanges(itemId: string, changes: Pick<Item, 'title' | 'description'>) {
+function updateItem(itemId: string, changes: Partial<Item>) {
   emit('updated', (posting) => ({
     ...posting,
     items: posting.items.map((item) => (item.id === itemId ? { ...item, ...changes } : item)),
   }))
+}
+
+function saveItemChanges(itemId: string, changes: Pick<Item, 'title' | 'description'>) {
+  updateItem(itemId, changes)
   savedMessage.value = `Saved “${changes.title}”.`
+}
+
+// nearby_postings leaves out a posting once its last available item is taken.
+function showTaken(taken: Item) {
+  const last = takenCount.value === props.posting.items.length - 1
+  updateItem(taken.id, { status: 'taken' })
+  savedMessage.value = last
+    ? `“${taken.title}” marked as taken. Everything in this posting is taken, so it no longer appears on the map.`
+    : `“${taken.title}” marked as taken.`
 }
 
 async function startEditing() {
@@ -179,6 +196,9 @@ async function withdraw() {
         Published {{ dateFormat.format(posting.createdAt) }}
       </h3>
       <p class="hint">{{ itemCount }}</p>
+      <p v-if="takenCount === posting.items.length" class="completed">
+        Everything in this posting has been taken, so it no longer appears on the map.
+      </p>
     </div>
 
     <img
@@ -199,6 +219,7 @@ async function withdraw() {
         :locked="mutating"
         @saving="mutating = $event"
         @saved="saveItemChanges(item.id, $event)"
+        @taken="showTaken(item)"
         @unconfirmed="emit('unconfirmed')"
       />
     </ol>
@@ -405,6 +426,11 @@ async function withdraw() {
 }
 
 /* A fixed shape, so the card has its final size before the photo loads. */
+.completed {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}
+
 .posting-photo {
   display: block;
   width: 100%;
