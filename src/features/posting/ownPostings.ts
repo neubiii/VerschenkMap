@@ -3,11 +3,7 @@ import { photoUrl } from '@/features/discovery/listing'
 import { accountClient } from '@/supabase'
 import { PHOTO_BUCKET } from './postingDraft'
 
-// Every request here is sent as the account whose postings are shown, never as whoever is signed
-// in meanwhile; RLS limits it to that account's rows.
-
-// posting_items_status_check allows only 'available' until the taken workflow adds more.
-export type ItemStatus = 'available'
+export type ItemStatus = 'available' | 'taken'
 
 export type OwnPostingItem = {
   id: string
@@ -28,9 +24,6 @@ export type OwnPosting = {
   items: OwnPostingItem[]
 }
 
-// The outcome of a change. Only an answer containing the changed row counts as saved. 'failed'
-// means nothing was changed, so the input can be corrected and saved again. Anything else, an error
-// or no row, leaves it unknown whether the change was made, so callers read the postings again.
 export type SaveResult<T> =
   { status: 'saved'; value: T } | { status: 'failed'; message: string } | { status: 'unconfirmed' }
 
@@ -69,8 +62,6 @@ function toOwnPosting(row: OwnPostingRow): OwnPosting {
   }
 }
 
-// One request for all postings and their items, read directly from the tables. The owner filter
-// repeats RLS, so the owner_id index is used. Items keep the order they were posted in.
 export async function fetchOwnPostings(userId: string, signal: AbortSignal) {
   const { data, error } = await accountClient(userId)
     .from('postings')
@@ -98,9 +89,6 @@ function optionalText(text: string) {
 // refused the values, so the statement changed nothing.
 const REJECTED_VALUE_CODES = ['22001', '23502', '23514']
 
-// The row a change returned, with its stored values, or 'rejected'. Without exactly one row in the
-// answer it's unknown whether the change was made: the request may not have arrived, its answer may
-// be lost, or the posting may have been withdrawn meanwhile.
 async function changedRow<T>(
   request: PromiseLike<{ data: T[] | null; error: { code: string } | null }>,
 ): Promise<T | 'rejected' | undefined> {
@@ -133,8 +121,6 @@ export async function saveItem(
   return { status: 'saved', value: { title: row.title, description: row.description ?? undefined } }
 }
 
-// Showing the name needs a profile, so one is created first when `newDisplayName` is given. If
-// saving the posting then fails, the profile stays: it belongs to the account, not the posting.
 export async function savePostingDetails(
   userId: string,
   postingId: string,
@@ -174,6 +160,18 @@ export async function savePostingDetails(
       pickupAddress: row.pickup_address ?? undefined,
       showDisplayName: row.show_display_name,
     },
+  }
+}
+
+// Only mark_item_taken can change a status. It answers with the item's id once the item is taken
+// by this call. Any other answer leaves the outcome unknown to the caller, including "already
+// taken" (perhaps in another tab), so callers read the postings again.
+export async function markItemTaken(userId: string, itemId: string) {
+  try {
+    const { data, error } = await accountClient(userId).rpc('mark_item_taken', { item_id: itemId })
+    return !error && data === itemId
+  } catch {
+    return false
   }
 }
 

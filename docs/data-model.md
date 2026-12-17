@@ -11,7 +11,7 @@ The schema is defined in `supabase/migrations/` (see below). Posting publishes t
 
 ## Schema
 
-`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql`:
+`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` and the `taken` status from `20261217120000_mark_items_taken.sql`:
 
 ```text
 auth.users 1 ── 0..1 profiles
@@ -42,7 +42,7 @@ auth.users 1 ── 0..1 profiles
 | `description` | Optional, at most 500 characters, not blank |
 | `photo_path` | Optional storage path; only when the posting has no group photo |
 | `sort_order` | The order the donor entered the items |
-| `status` | Only `available` for now. `reserved` and `taken` are added with their workflows by replacing `posting_items_status_check` |
+| `status` | `available` or `taken` (`20261217120000_mark_items_taken.sql`). Changed only by `mark_item_taken`, from available to taken, never back |
 
 **`posting_photo_references`:** internal, one row per photo a posting uses. `object_id` is the primary key and an FK to `storage.objects (id)` with `on delete restrict`; `posting_id` is an FK to `postings`, deleted with it. Clients have no privileges on it.
 
@@ -54,7 +54,8 @@ The photo approach isn't stored: a group photo sits on the posting, individual p
 - **Direct writes:** limited to columns the table constraints fully validate.
   - Profiles: insert, update and delete your own.
   - Postings: update `pickup_address` and `show_display_name`, or delete the whole posting with its items.
-  - Items: update `title`, `description` and `sort_order`.
+  - Items: update `title`, `description` and `sort_order`. Not `status`.
+- **Marking taken:** `mark_item_taken(item_id)`, executable only by `authenticated`, is the only status change. It is `security definer` with an empty `search_path`, and changes one item of a posting owned by `auth.uid()` from `available` to `taken` in a single update whose condition includes the expected status. Of concurrent attempts only one succeeds. It returns the item's id; errors are `42501` not signed in, `55000` already taken, and `P0002` for a missing item and another account's alike, so it reveals nothing about others' items.
 - **No direct inserts** into `postings` or `posting_items`, and no deleting single items, so a posting always keeps at least one item. Postings are created only by `create_posting`.
 - **Public reads:** `nearby_postings(center_lat, center_lng, radius_m)` is the only public read path, for visitors and signed-in users alike.
   - It is a `security definer` function with an empty `search_path`, so its returned columns are the privacy boundary.
@@ -97,7 +98,7 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 
 ## Planned
 
-- **Taken:** a scoped atomic RPC changes an item from available to taken, with a conflict if it's already taken. There is no general status update right.
+- **Taken by finders:** a finder marking an item taken isn't built; only owners can mark their own items, with `mark_item_taken`.
 - **Thank-you messages:** a `thank_you_messages` table (`id`, `posting_item_id`, `sender_id` nullable, `message`, `created_at`). Messages are one-way; the recipient is derived from the posting owner and never exposed to the sender.
 - **AI analysis** (`analyzeItems`): verifies access to the image and never auto-publishes.
 - **Open:** whether marking taken and thanking require an account; categories and filter fields; further photo rules.

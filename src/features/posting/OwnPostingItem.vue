@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue'
-import { PencilIcon } from '@lucide/vue'
-import { saveItem, type OwnPostingItem } from './ownPostings'
+import { PackageCheckIcon, PencilIcon } from '@lucide/vue'
+import { markItemTaken, saveItem, type OwnPostingItem } from './ownPostings'
 import { DESCRIPTION_MAX_LENGTH, TITLE_MAX_LENGTH } from './postingDraft'
 
 const props = defineProps<{
@@ -15,13 +15,22 @@ const props = defineProps<{
 const emit = defineEmits<{
   saving: [active: boolean]
   saved: [changes: Pick<OwnPostingItem, 'title' | 'description'>]
+  taken: []
   unconfirmed: []
 }>()
 
-const STATUS_LABELS: Record<OwnPostingItem['status'], string> = { available: 'Available' }
+const STATUS_LABELS: Record<OwnPostingItem['status'], string> = {
+  available: 'Available',
+  taken: 'Taken',
+}
 
+const itemTitle = useTemplateRef<HTMLHeadingElement>('itemTitle')
 const editButton = useTemplateRef<HTMLButtonElement>('editButton')
 const titleInput = useTemplateRef<HTMLInputElement>('titleInput')
+const markButton = useTemplateRef<HTMLButtonElement>('markButton')
+const keepButton = useTemplateRef<HTMLButtonElement>('keepButton')
+const confirmingTaken = ref(false)
+const marking = ref(false)
 const editing = ref(false)
 const saving = ref(false)
 const title = ref('')
@@ -73,6 +82,38 @@ async function save() {
   }
   emit('saved', result.value)
   void stopEditing()
+}
+
+async function askToMarkTaken() {
+  confirmingTaken.value = true
+  await nextTick()
+  keepButton.value?.focus()
+}
+
+async function keepAvailable() {
+  if (marking.value) return
+  confirmingTaken.value = false
+  await nextTick()
+  markButton.value?.focus()
+}
+
+// The status is shown as taken only once the database confirms it. A taken item is read-only, so
+// its buttons are gone then and focus moves to its title.
+async function markTaken() {
+  if (marking.value || props.locked) return
+  marking.value = true
+  emit('saving', true)
+  const confirmed = await markItemTaken(props.userId, props.item.id)
+  marking.value = false
+  emit('saving', false)
+  if (!confirmed) {
+    emit('unconfirmed')
+    return
+  }
+  confirmingTaken.value = false
+  emit('taken')
+  await nextTick()
+  itemTitle.value?.focus()
 }
 </script>
 
@@ -139,13 +180,54 @@ async function save() {
     </form>
 
     <div v-else class="item-text">
-      <h4 class="item-title">{{ item.title }}</h4>
+      <h4 ref="itemTitle" class="item-title" tabindex="-1">{{ item.title }}</h4>
       <p v-if="item.description" class="item-description">{{ item.description }}</p>
-      <p class="item-status">{{ STATUS_LABELS[item.status] }}</p>
-      <button ref="editButton" class="button item-edit" type="button" @click="startEditing">
-        <PencilIcon :size="16" aria-hidden="true" />
-        Edit<span class="visually-hidden"> {{ item.title }}</span>
-      </button>
+      <p :class="['item-status', item.status]">{{ STATUS_LABELS[item.status] }}</p>
+
+      <div
+        v-if="confirmingTaken"
+        class="taken-confirmation"
+        role="group"
+        :aria-labelledby="fieldId('taken-question')"
+      >
+        <p :id="fieldId('taken-question')" class="taken-question">
+          Mark “{{ item.title }}” as taken? Finders no longer see it on the map. This can’t be
+          undone.
+        </p>
+        <p v-if="locked && !marking" class="hint">
+          Another change to this posting is being saved. You can mark this item when it’s done.
+        </p>
+        <div class="form-actions">
+          <button
+            class="button button-primary"
+            type="button"
+            :aria-disabled="marking || locked"
+            @click="markTaken"
+          >
+            {{ marking ? 'Marking…' : 'Mark as taken' }}
+          </button>
+          <button
+            ref="keepButton"
+            class="button"
+            type="button"
+            :aria-disabled="marking"
+            @click="keepAvailable"
+          >
+            Keep available
+          </button>
+        </div>
+      </div>
+      <!-- Taken items are a read-only record, so only available items have actions. -->
+      <div v-else-if="item.status === 'available'" class="item-actions">
+        <button ref="editButton" class="button" type="button" @click="startEditing">
+          <PencilIcon :size="16" aria-hidden="true" />
+          Edit<span class="visually-hidden"> {{ item.title }}</span>
+        </button>
+        <button ref="markButton" class="button" type="button" @click="askToMarkTaken">
+          <PackageCheckIcon :size="16" aria-hidden="true" />
+          Mark as taken<span class="visually-hidden"> {{ item.title }}</span>
+        </button>
+      </div>
     </div>
   </li>
 </template>
@@ -191,6 +273,11 @@ async function save() {
   overflow-wrap: anywhere;
 }
 
+/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
+.item-title:focus {
+  outline: none;
+}
+
 /* Keeps the line breaks the poster typed. */
 .item-description {
   margin: 0.125rem 0 0;
@@ -209,10 +296,36 @@ async function save() {
   border-radius: 999px;
 }
 
-.item-edit {
+.item-status.taken {
+  color: var(--color-muted);
+}
+
+.item-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-top: 0.5rem;
+}
+
+.item-actions .button {
   font-size: 0.875rem;
+}
+
+.taken-confirmation {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+}
+
+.taken-question {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.taken-confirmation .form-actions {
+  margin-top: 0.5rem;
 }
 
 .form-actions {
