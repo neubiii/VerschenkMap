@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, type InputHTMLAttributes } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  useId,
+  useTemplateRef,
+  watch,
+  type InputHTMLAttributes,
+} from 'vue'
 import type { LatLngLiteral } from 'leaflet'
 import { isGeocodingAvailable, suggestAddresses, type AddressMatch } from './geocoding'
 import { ADDRESS_MAX_LENGTH } from './postingDraft'
@@ -7,10 +15,15 @@ import { ADDRESS_MAX_LENGTH } from './postingDraft'
 const address = defineModel<string>({ required: true })
 
 const props = defineProps<{
-  // The picker's feedback about the pin's address, shown while there's nothing about suggestions.
-  status: string
+  // Whether a map beside the field can place the pin too, as when posting. Without one, as when
+  // editing a published posting, only a chosen suggestion moves the pin.
+  hasMap: boolean
+  // Feedback about the pin's address, shown while there's nothing about suggestions.
+  status?: string
   // Where to rank suggestions. A function, because the map moves outside Vue's reactivity.
-  near: () => LatLngLiteral | undefined
+  near?: () => LatLngLiteral | undefined
+  // While saving: the text can't change and no suggestion can be chosen.
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -30,6 +43,9 @@ type Search =
 
 const IDLE: Search = { status: 'idle' }
 
+// Unique, since several cards' fields can be open on one page.
+const id = useId()
+const input = useTemplateRef<HTMLInputElement>('input')
 const search = ref<Search>(IDLE)
 const activeIndex = ref(-1)
 
@@ -45,19 +61,37 @@ const current = computed(() => {
 
 const suggestions = computed(() => (current.value.status === 'done' ? current.value.matches : []))
 
+const helpText = computed(() => {
+  if (props.hasMap) {
+    return isGeocodingAvailable
+      ? 'Type to see suggestions and choose one to place the pin. You can also correct the text or add directions, such as “next to the garage”: editing it never moves the pin.'
+      : 'Street, house number, postal code and city, or other directions. It doesn’t move the pin, so choose the spot on the map as well.'
+  }
+  return isGeocodingAvailable
+    ? 'Choose a suggestion to move the pickup pin to that address. Typing alone changes only the text, never the pin.'
+    : 'Editing it changes only the text: the pickup pin stays where it is.'
+})
+
 // Without geocoding the field is a plain text input.
 const comboboxAttributes = computed<InputHTMLAttributes>(() =>
   isGeocodingAvailable
     ? {
         role: 'combobox',
         'aria-autocomplete': 'list',
-        'aria-controls': 'pickup-suggestions',
+        'aria-controls': `${id}-suggestions`,
         'aria-expanded': suggestions.value.length > 0,
         'aria-activedescendant': suggestions.value[activeIndex.value]
-          ? `pickup-suggestion-${activeIndex.value}`
+          ? `${id}-suggestion-${activeIndex.value}`
           : undefined,
       }
     : {},
+)
+
+// Ends the sentences about failed or empty searches.
+const withoutSuggestion = computed(() =>
+  props.hasMap
+    ? ', or tap the spot on the map.'
+    : '; without a suggestion, the pin stays where it is.',
 )
 
 const statusText = computed(() => {
@@ -66,21 +100,23 @@ const statusText = computed(() => {
     case 'loading':
       return 'Looking for matching addresses…'
     case 'failed':
-      return 'Suggestions couldn’t be loaded. Keep typing to try again, or tap the spot on the map.'
+      return `Suggestions couldn’t be loaded. Keep typing to try again${withoutSuggestion.value}`
     case 'done': {
       const count = state.matches.length
       if (count === 0) {
-        return 'No matching address found in Germany. Check the spelling, or tap the spot on the map.'
+        return `No matching address found in Germany. Check the spelling${withoutSuggestion.value}`
       }
-      return `${count} ${count === 1 ? 'suggestion' : 'suggestions'}. Choose one to place the pin there, or keep typing.`
+      const choose = props.hasMap ? 'to place the pin there' : 'to move the pin there when you save'
+      return `${count} ${count === 1 ? 'suggestion' : 'suggestions'}. Choose one ${choose}, or keep typing.`
     }
     default:
-      return props.status
+      return props.status ?? ''
   }
 })
 
 function cancelSearch() {
   clearTimeout(timer)
+  timer = undefined
   request?.abort()
   request = undefined
   if (search.value.status === 'loading') search.value = IDLE
@@ -99,7 +135,7 @@ async function loadSuggestions(query: string) {
   search.value = { status: 'loading', query }
   activeIndex.value = -1
   try {
-    const matches = await suggestAddresses(query, props.near(), ownRequest.signal)
+    const matches = await suggestAddresses(query, props.near?.(), ownRequest.signal)
     if (ownRequest !== request) return
     search.value = { status: 'done', query, matches }
   } catch {
@@ -131,9 +167,10 @@ function choose(match: AddressMatch) {
 }
 
 // Combobox keys as in the ARIA Authoring Practices. Enter only chooses a highlighted suggestion,
-// so an ambiguous address is never picked on the donor's behalf.
+// so an ambiguous address is never picked on the donor's behalf. While suggestions are shown or
+// on their way, it does nothing else either, so it can't submit a surrounding form by accident.
 function onKeydown(event: KeyboardEvent) {
-  if (!isGeocodingAvailable) return
+  if (!isGeocodingAvailable || props.readonly) return
   const count = suggestions.value.length
   switch (event.key) {
     case 'ArrowDown': {
@@ -153,9 +190,10 @@ function onKeydown(event: KeyboardEvent) {
       break
     case 'Enter': {
       const match = suggestions.value[activeIndex.value]
-      if (!match) return
+      const searching = timer !== undefined || current.value.status === 'loading'
+      if (!match && !count && !searching) return
       event.preventDefault()
-      choose(match)
+      if (match) choose(match)
       break
     }
     case 'Escape':
@@ -166,30 +204,37 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+// Once saving starts, nothing a search shows could be chosen any more, and no new one can start.
+watch(
+  () => props.readonly,
+  (readonly) => {
+    if (readonly) closeSuggestions()
+  },
+)
+
 onBeforeUnmount(cancelSearch)
+
+defineExpose({ focus: () => input.value?.focus() })
 </script>
 
 <template>
-  <label class="field-label" for="pickup-address">Pickup address</label>
-  <p id="address-help" class="hint">
-    Optional, and everyone who sees your posting can read it.
-    {{
-      isGeocodingAvailable
-        ? 'Type to see suggestions and choose one to place the pin. You can also correct the text or add directions, such as “next to the garage”: editing it never moves the pin.'
-        : 'Street, house number, postal code and city, or other directions. It doesn’t move the pin, so choose the spot on the map as well.'
-    }}
+  <label class="field-label" :for="`${id}-input`">Pickup address</label>
+  <p :id="`${id}-help`" class="hint">
+    Optional, and everyone who sees your posting can read it. {{ helpText }}
   </p>
   <!-- autocomplete off: the browser would offer the donor's saved home address, which then
     becomes public. -->
   <input
-    id="pickup-address"
+    :id="`${id}-input`"
+    ref="input"
     v-model="address"
     v-bind="comboboxAttributes"
     class="field-input address"
     type="text"
     autocomplete="off"
     :maxlength="ADDRESS_MAX_LENGTH"
-    aria-describedby="address-help address-status"
+    :readonly="readonly"
+    :aria-describedby="`${id}-help ${id}-status`"
     @input="onInput"
     @keydown="onKeydown"
     @blur="closeSuggestions"
@@ -199,7 +244,7 @@ onBeforeUnmount(cancelSearch)
   <ul
     v-if="isGeocodingAvailable"
     v-show="suggestions.length"
-    id="pickup-suggestions"
+    :id="`${id}-suggestions`"
     class="suggestions"
     role="listbox"
     aria-label="Address suggestions"
@@ -207,7 +252,7 @@ onBeforeUnmount(cancelSearch)
   >
     <li
       v-for="(match, index) in suggestions"
-      :id="`pickup-suggestion-${index}`"
+      :id="`${id}-suggestion-${index}`"
       :key="`${match.address}|${match.location.lat},${match.location.lng}`"
       class="suggestion"
       role="option"
@@ -218,9 +263,9 @@ onBeforeUnmount(cancelSearch)
       <span v-if="match.approximate" class="suggestion-note">Approximate</span>
     </li>
   </ul>
-  <p id="address-status" class="hint address-status" role="status">{{ statusText }}</p>
+  <p :id="`${id}-status`" class="hint address-status" role="status">{{ statusText }}</p>
   <!-- Required by Geoapify's free plan and OpenStreetMap's licence. New tab, because leaving
-    the app discards the draft. -->
+    the app discards a draft or an open form. -->
   <p v-if="isGeocodingAvailable" class="hint attribution">
     Address suggestions
     <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Powered by Geoapify</a>

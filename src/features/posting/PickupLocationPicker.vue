@@ -249,6 +249,7 @@ onBeforeUnmount(() => {
 
       <PickupAddressField
         v-model="address"
+        has-map
         :status="addressStatus"
         :near="suggestionBias"
         @edit="onAddressEdit"
