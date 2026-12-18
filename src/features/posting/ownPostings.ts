@@ -1,3 +1,4 @@
+import type { LatLngLiteral } from 'leaflet'
 import { createProfile } from '@/features/auth/profile'
 import { photoUrl } from '@/features/discovery/listing'
 import { accountClient } from '@/supabase'
@@ -85,9 +86,9 @@ function optionalText(text: string) {
   return text.trim() || null
 }
 
-// Text too long (22001), or a column's not-null or check constraint (23502, 23514): the database
-// refused the values, so the statement changed nothing.
-const REJECTED_VALUE_CODES = ['22001', '23502', '23514']
+// Text too long (22001), a column's not-null or check constraint (23502, 23514), or input a
+// function refused (22023): the database refused the values, so the statement changed nothing.
+const REJECTED_VALUE_CODES = ['22001', '23502', '23514', '22023']
 
 async function changedRow<T>(
   request: PromiseLike<{ data: T[] | null; error: { code: string } | null }>,
@@ -121,10 +122,16 @@ export async function saveItem(
   return { status: 'saved', value: { title: row.title, description: row.description ?? undefined } }
 }
 
+// `location` is a chosen address suggestion's; without one, the pickup pin stays where it is.
 export async function savePostingDetails(
   userId: string,
   postingId: string,
-  changes: { pickupAddress: string; showDisplayName: boolean; newDisplayName?: string },
+  changes: {
+    pickupAddress: string
+    showDisplayName: boolean
+    location?: LatLngLiteral
+    newDisplayName?: string
+  },
 ): Promise<SaveResult<Pick<OwnPosting, 'pickupAddress' | 'showDisplayName'>>> {
   if (changes.newDisplayName !== undefined) {
     let created: boolean
@@ -142,23 +149,31 @@ export async function savePostingDetails(
     }
   }
 
-  const row = await changedRow<{ pickup_address: string | null; show_display_name: boolean }>(
-    accountClient(userId)
-      .from('postings')
-      .update({
-        pickup_address: optionalText(changes.pickupAddress),
-        show_display_name: changes.showDisplayName,
-      })
-      .eq('id', postingId)
-      .select('pickup_address, show_display_name'),
+  const row = await changedRow<{
+    saved_pickup_address: string | null
+    saved_show_display_name: boolean
+  }>(
+    accountClient(userId).rpc('update_posting_details', {
+      posting_id: postingId,
+      pickup_address: optionalText(changes.pickupAddress),
+      show_display_name: changes.showDisplayName,
+      latitude: changes.location?.lat ?? null,
+      longitude: changes.location?.lng ?? null,
+    }),
   )
-  if (row === 'rejected') return { status: 'failed', message: 'The pickup address is too long.' }
+  if (row === 'rejected') {
+    return {
+      status: 'failed',
+      message:
+        'These details weren’t accepted. Check the address and your name choice, then save again.',
+    }
+  }
   if (!row) return { status: 'unconfirmed' }
   return {
     status: 'saved',
     value: {
-      pickupAddress: row.pickup_address ?? undefined,
-      showDisplayName: row.show_display_name,
+      pickupAddress: row.saved_pickup_address ?? undefined,
+      showDisplayName: row.saved_show_display_name,
     },
   }
 }

@@ -1,15 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { MapPinIcon, PencilIcon, Trash2Icon, UserIcon } from '@lucide/vue'
-import { DISPLAY_NAME_MAX_LENGTH, fetchDisplayName } from '@/features/auth/profile'
 import OwnPostingItem from './OwnPostingItem.vue'
-import {
-  savePostingDetails,
-  withdrawPosting,
-  type OwnPosting,
-  type OwnPostingItem as Item,
-} from './ownPostings'
-import { ADDRESS_MAX_LENGTH } from './postingDraft'
+import PostingDetailsForm from './PostingDetailsForm.vue'
+import { withdrawPosting, type OwnPosting, type OwnPostingItem as Item } from './ownPostings'
 
 const props = defineProps<{
   // The account the posting belongs to, which every change is sent as.
@@ -25,32 +19,20 @@ const emit = defineEmits<{
   unconfirmed: []
 }>()
 
-type ProfileState =
-  { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; displayName: string | null }
-
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
 
 const editButton = useTemplateRef<HTMLButtonElement>('editButton')
-const addressInput = useTemplateRef<HTMLInputElement>('addressInput')
 const withdrawButton = useTemplateRef<HTMLButtonElement>('withdrawButton')
 const keepButton = useTemplateRef<HTMLButtonElement>('keepButton')
 
 const savedMessage = ref('')
 
 const editing = ref(false)
-const saving = ref(false)
-const pickupAddress = ref('')
-const showDisplayName = ref(false)
-const newDisplayName = ref('')
-const triedSave = ref(false)
-const saveError = ref('')
-const profile = ref<ProfileState>({ status: 'loading' })
-let profileRequest: object | undefined
 
 const confirmingWithdrawal = ref(false)
 const withdrawing = ref(false)
-// One change to this posting at a time: an item save, a details save or the withdrawal. Other
-// postings have their own cards, so they stay usable.
+// One change to this posting at a time: an item save or marking taken, a details save or the
+// withdrawal. Other postings have their own cards, so they stay usable.
 const mutating = ref(false)
 
 const elementId = (part: string) => `posting-${props.posting.id}-${part}`
@@ -63,27 +45,6 @@ const itemCount = computed(() => {
   const items = `${count} ${count === 1 ? 'item' : 'items'}`
   return takenCount.value ? `${items}, ${takenCount.value} taken` : items
 })
-const needsDisplayName = computed(
-  () =>
-    showDisplayName.value &&
-    profile.value.status === 'loaded' &&
-    profile.value.displayName === null,
-)
-const displayNameMissing = computed(
-  () => triedSave.value && needsDisplayName.value && !newDisplayName.value.trim(),
-)
-
-async function loadProfile() {
-  const request = {}
-  profileRequest = request
-  profile.value = { status: 'loading' }
-  try {
-    const displayName = await fetchDisplayName(props.userId)
-    if (request === profileRequest) profile.value = { status: 'loaded', displayName }
-  } catch {
-    if (request === profileRequest) profile.value = { status: 'failed' }
-  }
-}
 
 function updateItem(itemId: string, changes: Partial<Item>) {
   emit('updated', (posting) => ({
@@ -106,17 +67,9 @@ function showTaken(taken: Item) {
     : `“${taken.title}” marked as taken.`
 }
 
-async function startEditing() {
-  pickupAddress.value = props.posting.pickupAddress ?? ''
-  showDisplayName.value = props.posting.showDisplayName
-  newDisplayName.value = ''
-  triedSave.value = false
-  saveError.value = ''
+function startEditing() {
   savedMessage.value = ''
   editing.value = true
-  void loadProfile()
-  await nextTick()
-  addressInput.value?.focus()
 }
 
 async function stopEditing() {
@@ -125,42 +78,14 @@ async function stopEditing() {
   editButton.value?.focus()
 }
 
-async function saveDetails() {
-  if (mutating.value) return
-  triedSave.value = true
-  saveError.value = ''
-  if (showDisplayName.value) {
-    if (profile.value.status === 'failed')
-      document.getElementById(elementId('profile-retry'))?.focus()
-    if (profile.value.status !== 'loaded') return
-    if (displayNameMissing.value) {
-      document.getElementById(elementId('display-name'))?.focus()
-      return
-    }
-  }
-
-  saving.value = true
-  mutating.value = true
-  const result = await savePostingDetails(props.userId, props.posting.id, {
-    pickupAddress: pickupAddress.value,
-    showDisplayName: showDisplayName.value,
-    newDisplayName: needsDisplayName.value ? newDisplayName.value.trim() : undefined,
-  })
-  saving.value = false
-  mutating.value = false
-  if (result.status === 'unconfirmed') {
-    emit('unconfirmed')
-    return
-  }
-  if (result.status === 'failed') {
-    saveError.value = result.message
-    // The account may have a display name now; show it instead of the field.
-    void loadProfile()
-    return
-  }
-  const changes = result.value
+function applySavedDetails(
+  changes: Pick<OwnPosting, 'pickupAddress' | 'showDisplayName'>,
+  movedPin: boolean,
+) {
   emit('updated', (posting) => ({ ...posting, ...changes }))
-  savedMessage.value = 'Pickup address and name choice saved.'
+  savedMessage.value = movedPin
+    ? 'Pickup location, address and name choice saved.'
+    : 'Pickup address and name choice saved.'
   void stopEditing()
 }
 
@@ -224,118 +149,16 @@ async function withdraw() {
       />
     </ol>
 
-    <form v-if="editing" class="details" @submit.prevent="saveDetails">
-      <label class="field-label" :for="elementId('address')">
-        Pickup address <span class="optional">(optional)</span>
-      </label>
-      <input
-        :id="elementId('address')"
-        ref="addressInput"
-        v-model="pickupAddress"
-        class="field-input"
-        type="text"
-        autocomplete="off"
-        :maxlength="ADDRESS_MAX_LENGTH"
-        :readonly="saving"
-        :aria-describedby="elementId('address-hint')"
-      />
-      <p :id="elementId('address-hint')" class="hint">
-        Shown as written. The pickup spot on the map stays where it is.
-      </p>
-
-      <fieldset class="identity">
-        <legend class="field-label">Your name</legend>
-        <label class="choice">
-          <input
-            v-model="showDisplayName"
-            type="radio"
-            :name="elementId('identity')"
-            :value="false"
-            :disabled="saving"
-          />
-          <span>
-            <span class="choice-label">Stay anonymous</span>
-            <span class="hint">Viewers won’t see who posted these items.</span>
-          </span>
-        </label>
-        <label class="choice">
-          <input
-            v-model="showDisplayName"
-            type="radio"
-            :name="elementId('identity')"
-            :value="true"
-            :disabled="saving"
-          />
-          <span>
-            <span class="choice-label">Show my name</span>
-            <span class="hint">Viewers will see your display name.</span>
-          </span>
-        </label>
-      </fieldset>
-
-      <template v-if="showDisplayName">
-        <p v-if="profile.status === 'loading'" class="hint">Loading your display name…</p>
-        <p v-else-if="profile.status === 'failed'" class="field-error profile-error">
-          Your display name couldn’t be loaded.
-          <button
-            :id="elementId('profile-retry')"
-            class="button"
-            type="button"
-            @click="loadProfile"
-          >
-            Load it again
-          </button>
-        </p>
-        <p v-else-if="profile.displayName !== null" class="profile-name">
-          Your profile’s name: <strong>{{ profile.displayName }}</strong>
-        </p>
-        <template v-else>
-          <label class="field-label" :for="elementId('display-name')">Display name</label>
-          <input
-            :id="elementId('display-name')"
-            v-model="newDisplayName"
-            class="field-input"
-            type="text"
-            autocomplete="nickname"
-            :maxlength="DISPLAY_NAME_MAX_LENGTH"
-            :readonly="saving"
-            :aria-invalid="displayNameMissing"
-            :aria-describedby="
-              displayNameMissing
-                ? `${elementId('display-name-hint')} ${elementId('display-name-error')}`
-                : elementId('display-name-hint')
-            "
-          />
-          <p :id="elementId('display-name-hint')" class="hint">
-            Your account has no display name yet. It’s saved to your profile and shown on every
-            posting where you choose to show your name.
-          </p>
-          <p v-if="displayNameMissing" :id="elementId('display-name-error')" class="field-error">
-            Enter the name viewers should see, or choose to stay anonymous.
-          </p>
-        </template>
-      </template>
-
-      <p v-if="saveError" class="field-error" role="alert">{{ saveError }}</p>
-      <p v-if="mutating && !saving" class="hint">
-        Another change to this posting is being saved. Save this one when it’s done.
-      </p>
-
-      <div class="actions">
-        <!-- aria-disabled rather than disabled, so the button keeps focus while the request runs. -->
-        <button class="button button-primary" type="submit" :aria-disabled="mutating">
-          {{ saving ? 'Saving…' : 'Save' }}
-        </button>
-        <button
-          class="button"
-          type="button"
-          :aria-disabled="saving"
-          @click="saving || stopEditing()"
-        >
-          Cancel
-        </button>
-      </div>
-    </form>
+    <PostingDetailsForm
+      v-if="editing"
+      :user-id="userId"
+      :posting="posting"
+      :locked="mutating"
+      @saving="mutating = $event"
+      @saved="applySavedDetails"
+      @unconfirmed="emit('unconfirmed')"
+      @cancel="stopEditing"
+    />
 
     <div v-else class="details">
       <p class="fact">
@@ -359,7 +182,7 @@ async function withdraw() {
         @click="withdrawing || startEditing()"
       >
         <PencilIcon :size="16" aria-hidden="true" />
-        Edit address and name
+        Edit pickup location and name
       </button>
     </div>
 
@@ -425,12 +248,12 @@ async function withdraw() {
   line-height: 1.3;
 }
 
-/* A fixed shape, so the card has its final size before the photo loads. */
 .completed {
   margin: 0.25rem 0 0;
   font-weight: 600;
 }
 
+/* A fixed shape, so the card has its final size before the photo loads. */
 .posting-photo {
   display: block;
   width: 100%;
@@ -457,15 +280,6 @@ async function withdraw() {
   border-top: 1px solid var(--color-line);
 }
 
-form.details {
-  justify-items: stretch;
-  gap: 0;
-}
-
-form.details > .field-label:first-child {
-  margin-top: 0;
-}
-
 .fact {
   display: flex;
   gap: 0.375rem;
@@ -480,27 +294,6 @@ form.details > .field-label:first-child {
 .fact svg {
   flex-shrink: 0;
   margin-top: 0.1875rem;
-}
-
-.identity {
-  min-width: 0;
-  margin: 0.5rem 0 0;
-  padding: 0;
-  border: 0;
-}
-
-.identity legend {
-  padding: 0;
-}
-
-.profile-name {
-  margin: 0.5rem 0 0;
-  overflow-wrap: anywhere;
-}
-
-.profile-error .button {
-  margin-left: 0.5rem;
-  font-size: 0.875rem;
 }
 
 .actions {

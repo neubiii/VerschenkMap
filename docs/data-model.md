@@ -11,7 +11,7 @@ The schema is defined in `supabase/migrations/` (see below). Posting publishes t
 
 ## Schema
 
-`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` and the `taken` status from `20261217120000_mark_items_taken.sql`:
+`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` the `taken` status from `20261217120000_mark_items_taken.sql`, and `update_posting_details` from `20261217130000_update_posting_details.sql`:
 
 ```text
 auth.users 1 ── 0..1 profiles
@@ -27,7 +27,7 @@ auth.users 1 ── 0..1 profiles
 |---|---|
 | `id` | UUID |
 | `owner_id` | FK to `auth.users`; never public |
-| `pickup_location` | `geography(Point, 4326)` with a GiST index. Exact and public; authoritative for markers and distance |
+| `pickup_location` | `geography(Point, 4326)` with a GiST index. Exact and public; authoritative for markers and distance. Changed only by `update_posting_details` |
 | `pickup_address` | Optional text, 1–200 characters. Public; filled in from the pin by reverse geocoding or a chosen address suggestion, editable by the donor, never verified against the pin |
 | `group_photo_path` | Optional storage path of one photo showing all items |
 | `show_display_name` | Donor's choice per posting; `false` by default |
@@ -53,8 +53,9 @@ The photo approach isn't stored: a group photo sits on the posting, individual p
 - **RLS on all three tables:** a signed-in user reads only their own profile, postings and items. `anon` has no table privileges.
 - **Direct writes:** limited to columns the table constraints fully validate.
   - Profiles: insert, update and delete your own.
-  - Postings: update `pickup_address` and `show_display_name`, or delete the whole posting with its items.
+  - Postings: delete the whole posting with its items. No direct updates.
   - Items: update `title`, `description` and `sort_order`. Not `status`.
+- **Posting details:** `update_posting_details(posting_id, pickup_address, show_display_name, latitude, longitude)`, executable only by `authenticated`, is the only way to change a posting's address, name choice and location. It is `security definer` with an empty `search_path` and changes one posting owned by `auth.uid()` in a single update. Both coordinates or neither: neither keeps the location, and given ones must be within ±90 and ±180. Showing the name needs a profile, as in `create_posting`. The address is trimmed, empty becomes `null`, and the table constraints check its length. It returns the stored address and name choice; errors are `42501` not signed in, `22023` invalid input, `23514` an address too long, and `P0002` for a missing posting and another account's alike.
 - **Marking taken:** `mark_item_taken(item_id)`, executable only by `authenticated`, is the only status change. It is `security definer` with an empty `search_path`, and changes one item of a posting owned by `auth.uid()` from `available` to `taken` in a single update whose condition includes the expected status. Of concurrent attempts only one succeeds. It returns the item's id; errors are `42501` not signed in, `55000` already taken, and `P0002` for a missing item and another account's alike, so it reveals nothing about others' items.
 - **No direct inserts** into `postings` or `posting_items`, and no deleting single items, so a posting always keeps at least one item. Postings are created only by `create_posting`.
 - **Public reads:** `nearby_postings(center_lat, center_lng, radius_m)` is the only public read path, for visitors and signed-in users alike.
