@@ -1,4 +1,5 @@
 import type { LatLngLiteral } from 'leaflet'
+import type { ReportOutcome } from './collectionReport'
 import type { ListingItem, Posting } from './listing'
 import { isPostingSaved, toggleSavedPosting } from './savedPostings'
 
@@ -8,6 +9,17 @@ export type IconName =
 // Returns a copy of one of the icons DiscoveryMap renders hidden: Leaflet creates this content
 // outside Vue's rendering, so the icon components can't be used here directly.
 export type IconFactory = (name: IconName) => Node | string
+
+export type PendingReport = { sendThanks: boolean; outcome: Promise<ReportOutcome> }
+
+// Reports items collected, as the account signed in when the preview opened. `pending` is a report
+// of the item sent from an earlier preview and not answered yet.
+export type ReportItem = {
+  send: (item: ListingItem, sendThanks: boolean) => Promise<ReportOutcome>
+  pending: (item: ListingItem) => PendingReport | undefined
+}
+
+export type SignInLink = { href: string; open: () => void }
 
 const DAY = 86_400_000
 const ITEM_NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
@@ -97,7 +109,7 @@ function googleMapsUrl({ lat, lng }: LatLngLiteral) {
   return url.href
 }
 
-function postingActions(posting: Posting, icon: IconFactory) {
+function postingActions(posting: Posting, icon: IconFactory, signIn?: SignInLink) {
   const save = element('button', 'listing-action listing-action-save')
   save.type = 'button'
   const saveStatus = element('p', 'listing-note')
@@ -118,7 +130,17 @@ function postingActions(posting: Posting, icon: IconFactory) {
   directions.target = '_blank'
   directions.rel = 'noopener noreferrer'
 
-  return element('div', 'listing-actions', save, directions, saveStatus)
+  const actions = element('div', 'listing-actions', save, directions, saveStatus)
+  if (signIn) {
+    const link = element('a', 'listing-action', 'Sign in to report an item you collected')
+    link.href = signIn.href
+    link.addEventListener('click', (event) => {
+      event.preventDefault()
+      signIn.open()
+    })
+    actions.append(link)
+  }
+  return actions
 }
 
 // Only created when a preview opens, and loaded lazily, so markers alone download no photos.
@@ -139,8 +161,129 @@ function itemDetails(item: ListingItem) {
   return details
 }
 
-// The selected preview (popup): every item and the actions.
-export function postingPreview(posting: Posting, distance: string, icon: IconFactory) {
+function button(text: string, className = 'listing-action') {
+  const node = element('button', className, text)
+  node.type = 'button'
+  return node
+}
+
+export function reportMessage(outcome: ReportOutcome, item: ListingItem, requestedThanks: boolean) {
+  const title = `“${item.title}”`
+  switch (outcome.status) {
+    case 'reported': {
+      if (outcome.dismissed) {
+        return outcome.listed
+          ? `You reported ${title} before, but the giver said it’s still there. It can’t be reported again.`
+          : `You reported ${title} before. It’s no longer available, so it was removed from the map.`
+      }
+      const thanks = outcome.sendThanks ? ' The giver will see your thanks.' : ''
+      // A repeated report keeps the choice stored with the first one.
+      const earlier =
+        outcome.sendThanks === requestedThanks
+          ? ''
+          : ' You had reported it before, so your earlier thanks choice was kept.'
+      return `Thanks for reporting ${title}. It’s no longer shown on the map.${thanks}${earlier}`
+    }
+    case 'own-item':
+      return `${title} is in one of your own postings. Mark it taken in My postings instead.`
+    case 'unavailable':
+      return `${title} is no longer available, so it was removed from the map.`
+    case 'rate-limited':
+      return 'You’ve reported 10 items in the last 24 hours, the most allowed. Try again later.'
+    case 'signed-out':
+      return `Your sign-in has ended. Sign in again to report ${title}.`
+    case 'rejected':
+      return 'The server didn’t accept the report. Reload the page and try again.'
+    case 'unconfirmed':
+      return `Your report of ${title} couldn’t be confirmed. Trying again is safe: it’s only counted once.`
+  }
+}
+
+// "I collected this", then an inline confirmation with an optional thank-you. Only one change at a
+// time: a report in flight ignores further clicks.
+function collectAction(item: ListingItem, report: ReportItem) {
+  const open = button('I collected this')
+  open.append(element('span', 'visually-hidden', `: ${item.title}`))
+  const question = element(
+    'p',
+    'listing-note',
+    `Report that you collected “${item.title}”? It will be removed from the map for everyone.`,
+  )
+  question.id = `collect-${item.id}-question`
+  const thanks = element('input', '')
+  thanks.type = 'checkbox'
+  const thanksLabel = element('label', 'listing-check', thanks, 'Send the giver a thank-you')
+  const confirm = button('Report as collected', 'listing-action listing-action-confirm')
+  const cancel = button('Cancel')
+  const panel = element('div', 'listing-collect-panel', question, thanksLabel, confirm, cancel)
+  panel.setAttribute('role', 'group')
+  panel.setAttribute('aria-labelledby', question.id)
+  // Focused when the buttons are gone, so focus stays in the preview.
+  const status = element('p', 'listing-note listing-collect-status')
+  status.setAttribute('role', 'status')
+  status.tabIndex = -1
+  const action = element('div', 'listing-collect', open, status)
+  let sending = false
+
+  open.addEventListener('click', () => {
+    status.textContent = ''
+    open.replaceWith(panel)
+    thanks.focus()
+  })
+  cancel.addEventListener('click', () => {
+    if (sending) return
+    status.textContent = ''
+    confirm.textContent = 'Report as collected'
+    thanks.disabled = false
+    panel.replaceWith(open)
+    open.focus()
+  })
+  async function settle({ sendThanks, outcome }: PendingReport) {
+    sending = true
+    // A retry repeats the choice the first attempt sent.
+    thanks.checked = sendThanks
+    thanks.disabled = true
+    confirm.setAttribute('aria-disabled', 'true')
+    cancel.setAttribute('aria-disabled', 'true')
+    status.textContent = 'Reporting…'
+    const answer = await outcome
+    sending = false
+    confirm.removeAttribute('aria-disabled')
+    cancel.removeAttribute('aria-disabled')
+    status.textContent = reportMessage(answer, item, sendThanks)
+    if (answer.status === 'unconfirmed') {
+      confirm.textContent = 'Try again'
+      return
+    }
+    const hadFocus = panel.contains(document.activeElement)
+    panel.remove()
+    if (hadFocus) status.focus({ preventScroll: true })
+  }
+  confirm.addEventListener('click', () => {
+    if (sending) return
+    const sendThanks = thanks.checked
+    void settle({ sendThanks, outcome: report.send(item, sendThanks) })
+  })
+  // A preview reopened while its report is unanswered shows that report instead of offering it again.
+  const pending = report.pending(item)
+  if (pending) {
+    open.replaceWith(panel)
+    void settle(pending)
+  }
+  return action
+}
+
+// The selected preview (popup): every item and the actions. Without `collect`, as on the account's
+// own postings, it offers no report.
+export function postingPreview(
+  posting: Posting,
+  distance: string,
+  icon: IconFactory,
+  collect?: ReportItem | SignInLink,
+) {
+  const report = collect && 'send' in collect ? collect : undefined
+  const signIn = collect && !('send' in collect) ? collect : undefined
+  const itemActions = (entry: ListingItem) => (report ? [collectAction(entry, report)] : [])
   const [item, ...others] = posting.items
   const preview = element(
     'div',
@@ -148,19 +291,28 @@ export function postingPreview(posting: Posting, distance: string, icon: IconFac
     element('p', 'listing-preview-type', typeLabel(posting)),
     element('h2', 'listing-preview-title', previewTitle(posting)),
   )
+  // Leaflet takes a click for a map click, and closes the popup, when its target is no longer in
+  // the popup, as after a button replaces itself.
+  preview.addEventListener('click', (event) => event.stopPropagation())
   // A posting has either a group photo or item photos, never both.
   if (posting.groupPhotoUrl) {
     preview.append(photo(posting.groupPhotoUrl, `Photo of ${itemNames(posting.items)}`))
   }
   if (others.length === 0) {
-    preview.append(...itemDetails(item))
+    preview.append(...itemDetails(item), ...itemActions(item))
   } else {
     const entries = posting.items.map((entry) =>
-      element('li', '', element('p', 'listing-item-title', entry.title), ...itemDetails(entry)),
+      element(
+        'li',
+        '',
+        element('p', 'listing-item-title', entry.title),
+        ...itemDetails(entry),
+        ...itemActions(entry),
+      ),
     )
     preview.append(element('ul', 'listing-preview-items', ...entries))
   }
-  preview.append(postingFacts(posting, distance, icon), postingActions(posting, icon))
+  preview.append(postingFacts(posting, distance, icon), postingActions(posting, icon, signIn))
   return preview
 }
 

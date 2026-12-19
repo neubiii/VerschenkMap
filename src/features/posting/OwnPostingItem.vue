@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { nextTick, ref, useTemplateRef } from 'vue'
-import { PackageCheckIcon, PencilIcon } from '@lucide/vue'
-import { markItemTaken, saveItem, type OwnPostingItem } from './ownPostings'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { HeartIcon, PackageCheckIcon, PencilIcon, UndoIcon } from '@lucide/vue'
+import {
+  dismissCollectionReport,
+  markItemTaken,
+  saveItem,
+  type OwnPostingItem,
+} from './ownPostings'
 import { DESCRIPTION_MAX_LENGTH, TITLE_MAX_LENGTH } from './postingDraft'
 
 const props = defineProps<{
@@ -16,21 +21,29 @@ const emit = defineEmits<{
   saving: [active: boolean]
   saved: [changes: Pick<OwnPostingItem, 'title' | 'description'>]
   taken: []
+  dismissed: []
   unconfirmed: []
 }>()
 
-const STATUS_LABELS: Record<OwnPostingItem['status'], string> = {
+const STATUS_LABELS = {
   available: 'Available',
+  reported: 'Reported collected',
   taken: 'Taken',
 }
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
 
 const itemTitle = useTemplateRef<HTMLHeadingElement>('itemTitle')
 const editButton = useTemplateRef<HTMLButtonElement>('editButton')
 const titleInput = useTemplateRef<HTMLInputElement>('titleInput')
 const markButton = useTemplateRef<HTMLButtonElement>('markButton')
 const keepButton = useTemplateRef<HTMLButtonElement>('keepButton')
+const dismissButton = useTemplateRef<HTMLButtonElement>('dismissButton')
+const keepReportButton = useTemplateRef<HTMLButtonElement>('keepReportButton')
 const confirmingTaken = ref(false)
 const marking = ref(false)
+const confirmingDismissal = ref(false)
+const dismissing = ref(false)
 const editing = ref(false)
 const saving = ref(false)
 const title = ref('')
@@ -39,6 +52,12 @@ const titleMissing = ref(false)
 const saveError = ref('')
 
 const fieldId = (field: string) => `item-${props.item.id}-${field}`
+
+// A taken item keeps its report, so "taken" wins.
+const status = computed(() => {
+  if (props.item.status === 'taken') return 'taken'
+  return props.item.report ? 'reported' : 'available'
+})
 
 async function startEditing() {
   title.value = props.item.title
@@ -115,6 +134,38 @@ async function markTaken() {
   await nextTick()
   itemTitle.value?.focus()
 }
+
+async function askToDismiss() {
+  confirmingDismissal.value = true
+  await nextTick()
+  keepReportButton.value?.focus()
+}
+
+async function keepReport() {
+  if (dismissing.value) return
+  confirmingDismissal.value = false
+  await nextTick()
+  dismissButton.value?.focus()
+}
+
+// As with marking taken, the item is shown as available again only once the database confirms it.
+async function dismissReport() {
+  const report = props.item.report
+  if (!report || dismissing.value || props.locked) return
+  dismissing.value = true
+  emit('saving', true)
+  const confirmed = await dismissCollectionReport(props.userId, report.id)
+  dismissing.value = false
+  emit('saving', false)
+  if (!confirmed) {
+    emit('unconfirmed')
+    return
+  }
+  confirmingDismissal.value = false
+  emit('dismissed')
+  await nextTick()
+  itemTitle.value?.focus()
+}
 </script>
 
 <template>
@@ -182,7 +233,16 @@ async function markTaken() {
     <div v-else class="item-text">
       <h4 ref="itemTitle" class="item-title" tabindex="-1">{{ item.title }}</h4>
       <p v-if="item.description" class="item-description">{{ item.description }}</p>
-      <p :class="['item-status', item.status]">{{ STATUS_LABELS[item.status] }}</p>
+      <p :class="['item-status', status]">{{ STATUS_LABELS[status] }}</p>
+      <p v-if="status === 'reported' && item.report" class="item-note">
+        A finder reported collecting it on {{ dateFormat.format(item.report.reportedAt) }}, so it’s
+        hidden from the map. If it’s gone, mark it as taken. If it’s still there, dismiss the
+        report.
+      </p>
+      <p v-if="item.report?.sendThanks" class="item-note thanks">
+        <HeartIcon :size="16" aria-hidden="true" />
+        The finder sent you a thank-you.
+      </p>
 
       <div
         v-if="confirmingTaken"
@@ -213,7 +273,40 @@ async function markTaken() {
             :aria-disabled="marking"
             @click="keepAvailable"
           >
-            Keep available
+            {{ status === 'reported' ? 'Not now' : 'Keep available' }}
+          </button>
+        </div>
+      </div>
+      <div
+        v-else-if="confirmingDismissal"
+        class="taken-confirmation"
+        role="group"
+        :aria-labelledby="fieldId('dismiss-question')"
+      >
+        <p :id="fieldId('dismiss-question')" class="taken-question">
+          Dismiss the report on “{{ item.title }}”? Do this only if it’s still there: it appears on
+          the map again, and this finder can’t report it again.
+        </p>
+        <p v-if="locked && !dismissing" class="hint">
+          Another change to this posting is being saved. You can dismiss the report when it’s done.
+        </p>
+        <div class="form-actions">
+          <button
+            class="button button-primary"
+            type="button"
+            :aria-disabled="dismissing || locked"
+            @click="dismissReport"
+          >
+            {{ dismissing ? 'Dismissing…' : 'Dismiss report' }}
+          </button>
+          <button
+            ref="keepReportButton"
+            class="button"
+            type="button"
+            :aria-disabled="dismissing"
+            @click="keepReport"
+          >
+            Keep report
           </button>
         </div>
       </div>
@@ -226,6 +319,16 @@ async function markTaken() {
         <button ref="markButton" class="button" type="button" @click="askToMarkTaken">
           <PackageCheckIcon :size="16" aria-hidden="true" />
           Mark as taken<span class="visually-hidden"> {{ item.title }}</span>
+        </button>
+        <button
+          v-if="status === 'reported'"
+          ref="dismissButton"
+          class="button"
+          type="button"
+          @click="askToDismiss"
+        >
+          <UndoIcon :size="16" aria-hidden="true" />
+          Dismiss report<span class="visually-hidden"> on {{ item.title }}</span>
         </button>
       </div>
     </div>
@@ -296,8 +399,32 @@ async function markTaken() {
   border-radius: 999px;
 }
 
+.item-status.reported {
+  color: var(--color-ink);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
 .item-status.taken {
   color: var(--color-muted);
+}
+
+.item-note {
+  margin: 0.375rem 0 0;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.thanks {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  color: var(--color-ink);
+}
+
+.thanks svg {
+  flex-shrink: 0;
+  color: var(--color-marker-item);
 }
 
 .item-actions {
