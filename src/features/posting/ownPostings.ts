@@ -6,12 +6,17 @@ import { PHOTO_BUCKET } from './postingDraft'
 
 export type ItemStatus = 'available' | 'taken'
 
+export type CollectionReport = { id: string; sendThanks: boolean; reportedAt: Date }
+
 export type OwnPostingItem = {
   id: string
   title: string
   description?: string
   photoUrl?: string
   status: ItemStatus
+  // The active report, which hides an available item from Explore until it is dismissed. Marking
+  // the item taken keeps it, with its thanks.
+  report?: CollectionReport
 }
 
 export type OwnPosting = {
@@ -28,6 +33,13 @@ export type OwnPosting = {
 export type SaveResult<T> =
   { status: 'saved'; value: T } | { status: 'failed'; message: string } | { status: 'unconfirmed' }
 
+type ReportRow = {
+  id: string
+  send_thanks: boolean
+  created_at: string
+  dismissed_at: string | null
+}
+
 type OwnPostingRow = {
   id: string
   pickup_address: string | null
@@ -40,6 +52,7 @@ type OwnPostingRow = {
     description: string | null
     photo_path: string | null
     status: ItemStatus
+    collection_reports: ReportRow[]
   }[]
 }
 
@@ -59,15 +72,23 @@ function toOwnPosting(row: OwnPostingRow): OwnPosting {
       description: item.description ?? undefined,
       photoUrl: photoUrl(item.photo_path),
       status: item.status,
+      report: activeReport(item.collection_reports),
     })),
   }
+}
+
+// At most one per item; dismissed reports are kept, but no longer concern the owner.
+function activeReport(reports: ReportRow[]) {
+  const report = reports.find((candidate) => candidate.dismissed_at === null)
+  if (!report) return undefined
+  return { id: report.id, sendThanks: report.send_thanks, reportedAt: new Date(report.created_at) }
 }
 
 export async function fetchOwnPostings(userId: string, signal: AbortSignal) {
   const { data, error } = await accountClient(userId)
     .from('postings')
     .select(
-      'id, pickup_address, show_display_name, group_photo_path, created_at, posting_items (id, title, description, photo_path, status)',
+      'id, pickup_address, show_display_name, group_photo_path, created_at, posting_items (id, title, description, photo_path, status, collection_reports (id, send_thanks, created_at, dismissed_at))',
     )
     .eq('owner_id', userId)
     .order('created_at', { ascending: false })
@@ -185,6 +206,20 @@ export async function markItemTaken(userId: string, itemId: string) {
   try {
     const { data, error } = await accountClient(userId).rpc('mark_item_taken', { item_id: itemId })
     return !error && data === itemId
+  } catch {
+    return false
+  }
+}
+
+// dismiss_collection_report answers whether the item is listed again. Only `true` is confirmed; any
+// other answer, including "not listed" because the item was taken meanwhile, means the caller reads
+// the postings again. A repeated dismissal is answered the same way.
+export async function dismissCollectionReport(userId: string, reportId: string) {
+  try {
+    const { data, error } = await accountClient(userId).rpc('dismiss_collection_report', {
+      report_id: reportId,
+    })
+    return !error && data === true
   } catch {
     return false
   }

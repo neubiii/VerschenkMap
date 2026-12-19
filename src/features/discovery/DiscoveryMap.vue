@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
+import { storeToRefs } from 'pinia'
+import { useRouter } from 'vue-router'
 import * as L from 'leaflet'
 import {
   BookmarkCheckIcon,
@@ -13,16 +24,22 @@ import {
 } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
+import { useAuthStore } from '@/features/auth/authStore'
 import { supabase } from '@/supabase'
+import { fetchOwnPostingIds, removesItem, reportCollection } from './collectionReport'
 import type { DiscoveryRadius } from './discoveryRadius'
-import { fetchNearbyPostings, type Posting } from './listing'
+import { fetchNearbyPostings, type ListingItem, type Posting } from './listing'
 import {
   hoverCard,
   markerContent,
   markerLabel,
   postingPreview,
   previewTitle,
+  reportMessage,
   type IconName,
+  type PendingReport,
+  type ReportItem,
+  type SignInLink,
 } from './postingPreview'
 
 const props = defineProps<{
@@ -71,11 +88,15 @@ const LISTINGS_MESSAGES: Record<Exclude<ListingsState['status'], 'loaded'>, stri
   failed: 'Free items couldn’t be loaded. Check your connection and try again.',
 }
 
+const { currentUser } = storeToRefs(useAuthStore())
+const router = useRouter()
 const container = useTemplateRef<HTMLDivElement>('container')
 const icons = useTemplateRef<HTMLSpanElement>('icons')
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
 const listings = shallowRef<ListingsState>({ status: supabase ? 'loading' : 'unconfigured' })
+// The outcome of a report whose preview had closed by the time it was answered.
+const reportNotice = ref('')
 const normalizedSearch = computed(() => props.search.trim().toLowerCase())
 // The search filters the fetched postings locally, so typing never sends a request. A posting
 // matches, with all its items, when any of its items does.
@@ -138,6 +159,14 @@ let markerSize = 0
 const previewAnchor = L.point(0, 0)
 // The nearby_postings request in flight, aborted when a newer one starts or the map unmounts.
 let listingsRequest: AbortController | undefined
+// Items reported, or found no longer listed, since the current read started. A read that started
+// before a report was stored may still return its item, so they are removed from its results too.
+const unlistedItems = new Set<string>()
+// Reports not answered yet, by item, for previews reopened meanwhile.
+const pendingReports = new Map<string, PendingReport & { userId: string }>()
+// The signed-in account's postings, whose previews offer no report. Until they load, or if they
+// can't, the report is offered and report_collection refuses it.
+let ownPostings: { userId: string; ids: Set<string> } | undefined
 // Set while setDiscoveryArea's fitBounds runs, so its zoom isn't taken for the visitor's. An
 // animated fit starts zooming a frame later, so this lasts until the fit's moveend.
 let fittingArea = false
@@ -192,22 +221,102 @@ function showHoverPreview(marker: L.Marker, posting: Posting) {
   hoverPreview.getElement()?.setAttribute('aria-hidden', 'true')
 }
 
+function listedOnly(postings: Posting[]) {
+  if (!unlistedItems.size) return postings
+  return postings.flatMap((posting): Posting[] => {
+    const [first, ...others] = posting.items.filter((item) => !unlistedItems.has(item.id))
+    return first ? [{ ...posting, items: [first, ...others] }] : []
+  })
+}
+
+// The loaded postings by id. Markers read their posting here, since it loses items as they are
+// reported.
+const currentPostings = computed(() => {
+  const state = listings.value
+  return new Map(
+    state.status === 'loaded' ? state.postings.map((posting) => [posting.id, posting]) : [],
+  )
+})
+
+function currentPosting(posting: Posting) {
+  return currentPostings.value.get(posting.id) ?? posting
+}
+
+// Updates the results without reading them again, so the map, radius and search stay as they are;
+// the markers and the count follow from the results.
+async function sendReport(
+  userId: string,
+  postingId: string,
+  item: ListingItem,
+  sendThanks: boolean,
+) {
+  const outcome = await reportCollection(userId, item.id, sendThanks)
+  if (removesItem(outcome)) {
+    unlistedItems.add(item.id)
+    const state = listings.value
+    if (state.status === 'loaded') {
+      listings.value = { status: 'loaded', postings: listedOnly(state.postings) }
+    }
+  }
+  await nextTick()
+  // An open preview shows the outcome itself, and it is never shown to an account signed in since.
+  if (!markers.get(postingId)?.isPopupOpen() && currentUser.value?.id === userId) {
+    reportNotice.value = reportMessage(outcome, item, sendThanks)
+  }
+  return outcome
+}
+
+function reportItem(userId: string, postingId: string): ReportItem {
+  return {
+    send: (item, sendThanks) => {
+      const outcome = sendReport(userId, postingId, item, sendThanks)
+      const pending = { userId, sendThanks, outcome }
+      pendingReports.set(item.id, pending)
+      void outcome.finally(() => {
+        if (pendingReports.get(item.id) === pending) pendingReports.delete(item.id)
+      })
+      return outcome
+    },
+    pending: (item) => {
+      const pending = pendingReports.get(item.id)
+      return pending?.userId === userId ? pending : undefined
+    },
+  }
+}
+
+async function loadOwnPostings(userId: string | undefined) {
+  ownPostings = undefined
+  if (!userId) return
+  try {
+    const ids = await fetchOwnPostingIds(userId)
+    if (currentUser.value?.id === userId) ownPostings = { userId, ids }
+  } catch {}
+}
+
+function collectOption(posting: Posting): ReportItem | SignInLink | undefined {
+  const userId = currentUser.value?.id
+  if (userId && ownPostings?.userId === userId && ownPostings.ids.has(posting.id)) return
+  if (userId) return reportItem(userId, posting.id)
+  const signIn = { name: 'sign-in', query: { redirect: '/' } }
+  return { href: router.resolve(signIn).href, open: () => void router.push(signIn) }
+}
+
 function listingMarker(posting: Posting) {
   const marker = L.marker(posting.position, { icon: listingIcon(posting), keyboard: true })
-  // A function, so the posting age is current whenever the preview opens.
-  marker.bindPopup(
-    () => postingPreview(posting, approximateLocation(posting.position), icon),
-    POPUP_OPTIONS,
-  )
+  // A function, so the posting age and its items are current whenever the preview opens.
+  marker.bindPopup(() => {
+    const shown = currentPosting(posting)
+    return postingPreview(shown, approximateLocation(shown.position), icon, collectOption(shown))
+  }, POPUP_OPTIONS)
   marker.on({
     // Leaflet creates the marker's element, with role="button" and tabindex, only once the marker
     // is on a map that has a view, so it doesn't exist before this event.
     add: () => {
       const button = marker.getElement()
-      button?.setAttribute('aria-label', markerLabel(posting))
+      button?.setAttribute('aria-label', markerLabel(currentPosting(posting)))
       button?.setAttribute('aria-expanded', 'false')
     },
-    mouseover: () => showHoverPreview(marker, posting),
+    mouseover: () => showHoverPreview(marker, currentPosting(posting)),
     mouseout: () => hoverPreview?.close(),
     // Leaflet opens popups with Enter only; buttons also activate with Space.
     keydown: ({ originalEvent }) => {
@@ -217,12 +326,13 @@ function listingMarker(posting: Posting) {
     },
     popupopen: ({ popup }) => {
       hoverPreview?.close()
+      reportNotice.value = ''
       const button = marker.getElement()
       button?.setAttribute('aria-expanded', 'true')
       const container = popup.getElement()
       if (!container) return
       container.setAttribute('role', 'dialog')
-      container.setAttribute('aria-label', previewTitle(posting))
+      container.setAttribute('aria-label', previewTitle(currentPosting(posting)))
       container.tabIndex = -1
       // Selecting a marker leaves focus on it; moving focus into the preview lets screen readers
       // read it and keeps Tab order next to the close button. preventScroll stops the browser
@@ -233,9 +343,10 @@ function listingMarker(posting: Posting) {
       const button = marker.getElement()
       button?.setAttribute('aria-expanded', 'false')
       // Closing from inside the preview (close button or Escape) would otherwise drop focus to
-      // the page. Leaflet fades the popup out, so it is still in the DOM here.
+      // the page. Leaflet fades the popup out, so it is still in the DOM here. Without an element
+      // the marker has left the map, as when its posting's last item was reported.
       if (popup.getElement()?.contains(document.activeElement)) {
-        button?.focus({ preventScroll: true })
+        ;(button ?? container.value)?.focus({ preventScroll: true })
       }
     },
   })
@@ -265,10 +376,16 @@ function circleRing(center: L.LatLng, radius: number) {
 // Markers that still match stay on the map, so their open preview and focus survive typing.
 function showMatchingMarkers(matching: Posting[]) {
   if (!listingMarkers) return
-  const shown = new Set(matching.map((posting) => posting.id))
+  const shown = new Map(matching.map((posting) => [posting.id, posting]))
   for (const [id, marker] of markers) {
-    if (shown.has(id)) {
-      listingMarkers.addLayer(marker)
+    const posting = shown.get(id)
+    if (posting) {
+      // The add handler labels new markers; shown ones may have lost an item since.
+      if (listingMarkers.hasLayer(marker)) {
+        marker.getElement()?.setAttribute('aria-label', markerLabel(posting))
+      } else {
+        listingMarkers.addLayer(marker)
+      }
     } else if (listingMarkers.hasLayer(marker)) {
       // Removing a marker closes its popup, but not the hover preview the pointer may have left on it.
       hoverPreview?.close()
@@ -288,6 +405,8 @@ async function showListings() {
   markers = new Map()
   listingsRequest?.abort()
   listingsRequest = undefined
+  reportNotice.value = ''
+  unlistedItems.clear()
   if (!supabase) return
 
   const request = new AbortController()
@@ -303,6 +422,7 @@ async function showListings() {
   // A newer area or radius, or unmounting, replaced this request.
   if (request !== listingsRequest || !listingMarkers) return
   listingsRequest = undefined
+  postings = listedOnly(postings)
   markers = new Map(postings.map((posting) => [posting.id, listingMarker(posting)]))
   listings.value = { status: 'loaded', postings }
 }
@@ -355,6 +475,16 @@ watch(
 )
 
 watch(matchingPostings, showMatchingMarkers)
+
+// An open preview offers reporting as the account signed in when it opened.
+watch(
+  () => currentUser.value?.id,
+  (userId) => {
+    closePreview()
+    void loadOwnPostings(userId)
+  },
+  { immediate: true },
+)
 
 onMounted(() => {
   if (!container.value) return
@@ -447,8 +577,9 @@ onBeforeUnmount(() => {
       <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
         {{ message }}
       </p>
-      <div :class="{ 'map-notice': listingsMessage || searchFeedback }">
+      <div :class="{ 'map-notice': listingsMessage || searchFeedback || reportNotice }">
         <p class="listings-message" role="status">{{ listingsMessage }}</p>
+        <p class="listings-message" role="status">{{ reportNotice }}</p>
         <p v-if="searchFeedback" class="listings-message">{{ searchFeedback }}</p>
         <button
           v-if="listings.status === 'failed'"
@@ -663,18 +794,65 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-.discovery-map :deep(.listing-action-save) {
+.discovery-map :deep(.listing-action-save),
+.discovery-map :deep(.listing-action-confirm) {
   color: var(--color-marker-item);
   border-color: var(--color-marker-item);
 }
 
-.discovery-map :deep(.listing-action-save[aria-pressed='true']) {
+.discovery-map :deep(.listing-action-save[aria-pressed='true']),
+.discovery-map :deep(.listing-action-confirm) {
   color: var(--color-surface);
   background: var(--color-marker-item);
 }
 
-.discovery-map :deep(.listing-action-save[aria-pressed='true']:hover) {
+.discovery-map :deep(.listing-action-save[aria-pressed='true']:hover),
+.discovery-map :deep(.listing-action-confirm:hover) {
   background: color-mix(in srgb, var(--color-marker-item) 85%, black);
+}
+
+/* One item's report action: a button, or the confirmation, followed by its status. */
+.discovery-map :deep(.listing-collect) {
+  margin: 0.5rem 0;
+}
+
+.discovery-map :deep(.listing-collect-panel) {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.discovery-map :deep(.listing-collect-panel .listing-note) {
+  margin: 0;
+}
+
+.discovery-map :deep(.listing-collect-panel .listing-action + .listing-action) {
+  margin-top: 0;
+}
+
+/* The checkbox row is as tall as the buttons, so it is as easy to tap. */
+.discovery-map :deep(.listing-check) {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.discovery-map :deep(.listing-check input) {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--color-marker-item);
+}
+
+.discovery-map :deep(.listing-action[aria-disabled='true']) {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+/* Focused only programmatically, when the buttons before it are gone. */
+.discovery-map :deep(.listing-collect-status:focus) {
+  outline: none;
 }
 
 /* An empty save status collapses into the next note's margin, so it adds no space. */

@@ -31,8 +31,8 @@ const editing = ref(false)
 
 const confirmingWithdrawal = ref(false)
 const withdrawing = ref(false)
-// One change to this posting at a time: an item save or marking taken, a details save or the
-// withdrawal. Other postings have their own cards, so they stay usable.
+// One change to this posting at a time: an item save, marking taken or dismissing a report, a
+// details save or the withdrawal. Other postings have their own cards, so they stay usable.
 const mutating = ref(false)
 
 const elementId = (part: string) => `posting-${props.posting.id}-${part}`
@@ -65,6 +65,11 @@ function showTaken(taken: Item) {
   savedMessage.value = last
     ? `“${taken.title}” marked as taken. Everything in this posting is taken, so it no longer appears on the map.`
     : `“${taken.title}” marked as taken.`
+}
+
+function showDismissed(item: Item) {
+  updateItem(item.id, { report: undefined })
+  savedMessage.value = `Report on “${item.title}” dismissed. It’s on the map again.`
 }
 
 function startEditing() {
@@ -145,6 +150,7 @@ async function withdraw() {
         @saving="mutating = $event"
         @saved="saveItemChanges(item.id, $event)"
         @taken="showTaken(item)"
+        @dismissed="showDismissed(item)"
         @unconfirmed="emit('unconfirmed')"
       />
     </ol>
