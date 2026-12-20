@@ -18,10 +18,11 @@ This is a learning and portfolio project, not a public product.
 
 - Posting: up to 10 items with optional photos, then a pickup spot chosen on the map or from address suggestions while typing, with an editable address filled in from the pin. Publishing requires signing in, uploads the photos to Supabase Storage and saves the posting in one database transaction; the draft is kept while you sign in. Anonymous by default, or with a display name.
 
+- AI item suggestions: after choosing a group photo (up to 4 MB), a signed-in user can let AI suggest an editable entry for each object in it. The photo is sent to Cloudflare for analysis, isn't stored by VerschenkMap, and suggestions only fill an empty item list.
+
 **Planned**
 
 - Further filters for available items (not yet decided).
-- Upload one photo and let AI suggest an entry for each object in it.
 
 ## Tech stack
 
@@ -55,7 +56,7 @@ For address suggestions when posting, create an API key at [Geoapify](https://my
 
 ### AI item recognition endpoint
 
-`npm run dev` also serves `POST /api/analyze-items` (on Vercel it runs as a function from `api/`). Only the backend exists so far. It needs two server-only variables in `.env.local`, without a `VITE_` prefix, so they never reach the browser: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a token with Workers AI permission). Restart the dev server after changing them. Any signed-in account can use it, and there is no per-account limit yet, so every call counts against the Cloudflare account's free daily allocation. To try it, sign in to the app, copy the `access_token` field from DevTools → Application → Local Storage → `sb-<project-ref>-auth-token` (it expires after about an hour), and send a photo:
+`npm run dev` also serves `POST /api/analyze-items` (on Vercel it runs as a function from `api/`), which the posting form's "Suggest items" calls. It needs two server-only variables in `.env.local`, without a `VITE_` prefix, so they never reach the browser: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a token with Workers AI permission). Restart the dev server after changing them. Any signed-in account can use it, and there is no per-account limit yet, so every call counts against the Cloudflare account's free daily allocation. To try it, sign in to the app, copy the `access_token` field from DevTools → Application → Local Storage → `sb-<project-ref>-auth-token` (it expires after about an hour), and send a photo:
 
 ```bash
 curl -i -X POST http://localhost:5173/api/analyze-items \

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { PlusIcon, Trash2Icon } from '@lucide/vue'
+import ItemSuggestions from './ItemSuggestions.vue'
+import type { ItemSuggestion } from './itemSuggestions'
 import PhotoInput from './PhotoInput.vue'
 import {
   createDraftItem,
@@ -13,7 +15,7 @@ import {
   type PhotoApproach,
 } from './postingDraft'
 
-defineProps<{
+const props = defineProps<{
   approach: PhotoApproach
 }>()
 
@@ -28,6 +30,11 @@ const showIdentity = defineModel<boolean>('showIdentity', { required: true })
 
 // Missing titles are only flagged after trying to continue, not while the user is still typing.
 const triedReview = ref(false)
+
+// Suggestions never replace anything entered, including photos kept from the other approach.
+const draftIsEmpty = computed(() =>
+  items.value.every((item) => !item.title.trim() && !item.description.trim() && !item.photo),
+)
 
 const titleId = (item: DraftItem) => `item-title-${item.id}`
 const titleErrorId = (item: DraftItem) => `item-title-error-${item.id}`
@@ -54,6 +61,21 @@ async function removeItem(index: number) {
   items.value = items.value.filter((_, i) => i !== index)
   await nextTick()
   focusTitle(items.value[Math.min(index, items.value.length - 1)])
+}
+
+async function applySuggestions(suggestions: ItemSuggestion[], photo: File) {
+  if (props.approach !== 'group' || groupPhoto.value !== photo || !draftIsEmpty.value) return
+  const suggested = suggestions.map(({ title, description }) => ({
+    ...createDraftItem(),
+    title,
+    description,
+  }))
+  items.value = suggested
+  await nextTick()
+  // Only when focus went with the removed suggest button, so focus moved elsewhere stays there.
+  if (!document.activeElement || document.activeElement === document.body) {
+    focusTitle(suggested[0])
+  }
 }
 
 function next() {
@@ -87,6 +109,13 @@ function next() {
       </h2>
       <p class="hint">One photo that shows all the items below, as JPEG, PNG or WebP.</p>
       <PhotoInput v-model="groupPhoto" class="group-photo" photo-of="all items" />
+
+      <ItemSuggestions
+        v-if="groupPhoto"
+        :photo="groupPhoto"
+        :draft-is-empty="draftIsEmpty"
+        @suggested="applySuggestions"
+      />
     </section>
 
     <section class="panel" aria-labelledby="items-heading">
