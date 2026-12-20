@@ -31,7 +31,7 @@ This is a learning and portfolio project, not a public product.
 - Supabase Auth, PostgreSQL/PostGIS and Storage (`@supabase/supabase-js`)
 - Geoapify geocoding for the pickup address (plain `fetch`, no client library)
 - ESLint and Prettier
-- Planned: one server-side TypeScript function for AI image analysis
+- Cloudflare Workers AI for item recognition, called by one server-side TypeScript function (`api/analyze-items.ts`)
 
 ## Running locally
 
@@ -52,6 +52,19 @@ For address suggestions when posting, create an API key at [Geoapify](https://my
 | `npm run lint` | ESLint with auto-fix |
 | `npm run format:check` | Prettier check of `src/` |
 | `npm run build` | Type-check and production build |
+
+### AI item recognition endpoint
+
+`npm run dev` also serves `POST /api/analyze-items` (on Vercel it runs as a function from `api/`). Only the backend exists so far. It needs two server-only variables in `.env.local`, without a `VITE_` prefix, so they never reach the browser: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a token with Workers AI permission). Restart the dev server after changing them. Any signed-in account can use it, and there is no per-account limit yet, so every call counts against the Cloudflare account's free daily allocation. To try it, sign in to the app, copy the `access_token` field from DevTools → Application → Local Storage → `sb-<project-ref>-auth-token` (it expires after about an hour), and send a photo:
+
+```bash
+curl -i -X POST http://localhost:5173/api/analyze-items \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: image/jpeg" \
+  --data-binary @photo.jpg
+```
+
+A JPEG, PNG or WebP photo up to 4 MiB returns `{"items":[{"title":"…","description":"…"}]}`; failures return `{"error":"<code>"}` with the status listed in [Architecture](docs/architecture.md#ai-item-recognition).
 
 ## Documentation
 

@@ -1,6 +1,6 @@
 # Architecture
 
-A feature-based Vue single-page application. A managed Supabase backend and one protected serverless endpoint for AI image analysis are planned. There are no separate services, queues or SSR.
+A feature-based Vue single-page application on a managed Supabase backend, with one protected serverless endpoint for AI item recognition. There are no separate services, queues or SSR.
 
 ## Current structure
 
@@ -15,11 +15,12 @@ src/
   features/discovery/     # ExploreView, DiscoveryMap, postingPreview (marker and preview content, including reporting an item collected), discoveryRadius, saved postings, listing (posting types and the nearby_postings call), collectionReport (the report_collection call)
   features/posting/       # PostingView and its steps: photo approach, items, pickup location, review; postingStore (draft and publishing lifecycle); publishing (uploads and create_posting); MyPostings, OwnPostingCard, OwnPostingItem and ownPostings (the signed-in account's postings on Profile: reading, editing, withdrawing, collection reports)
   features/auth/          # authStore (session state), Supabase Auth calls, profile (display name), AuthView (sign in / sign up), ProfileView
+api/analyze-items.ts      # Vercel function: AI item recognition (see below); served by a dev-only middleware in vite.config.ts during `npm run dev`
 supabase/config.jsonc     # CLI configuration, including the posting-images Storage bucket
 supabase/migrations/      # versioned SQL: tables, RLS, the public read function, Storage policies, create_posting (see data model)
 ```
 
-Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `thank-you/`) are added when they get real code, and so is `api/`. Pinia stores live in the feature they belong to; there is no global `stores/` folder.
+Each view wraps itself in `DashboardLayout`, so a view's header stays before the navigation in focus order. Further feature folders (`ai-posting/`, `thank-you/`) are added when they get real code. Pinia stores live in the feature they belong to; there is no global `stores/` folder.
 
 ## Authentication
 
@@ -36,8 +37,23 @@ Each view wraps itself in `DashboardLayout`, so a view's header stays before the
 Vue SPA (Vercel)
   ├── Supabase Data API / RPC ──> PostgreSQL + PostGIS
   ├── Supabase Auth / Storage
-  └── /api/analyze-items ──> vision model (secret key server-side only)
+  └── /api/analyze-items ──> Cloudflare Workers AI (credentials server-side only)
 ```
+
+## AI item recognition
+
+`POST /api/analyze-items` (`api/analyze-items.ts`) suggests items for one group photo. Only the backend exists so far; the posting wizard doesn't call it yet.
+
+- **Request:** the raw image bytes as the body, with `Authorization: Bearer <Supabase access token>`. The photo goes straight to the model and is never stored, so unpublished photos stay out of Storage.
+- **Checks, in order:** configuration (`503 not_configured`); the token, verified by Supabase Auth's `/auth/v1/user` (`401 unauthorized`, `503 auth_unavailable`), so any signed-in account may use it; a body of at most 4 MiB, counted while it is read so a larger one is never buffered whole (`413 image_too_large`; a body that can't be read gives `400 unreadable_request`); JPEG, PNG or WebP by the file's signature, not its Content-Type (`415 unsupported_image_type`).
+- **Model:** `@cf/google/gemma-4-26b-a4b-it`, named in the request body, through Workers AI's OpenAI-compatible `/ai/v1/chat/completions` endpoint with native `fetch`: `response_format: { type: 'json_object' }` with the expected shape described in the prompt, reasoning disabled (`chat_template_kwargs.enable_thinking: false`), `max_completion_tokens: 1500`, no streaming, and a 30 s timeout. The Supabase Auth check has a 10 s timeout. No retries and no fallback model.
+- **Output is untrusted:** only `choices[0].message.content` at the response's root is parsed as JSON; reasoning fields are never read. Items without a text title are dropped, text is trimmed and clipped to the posting limits (title 80, description 500 code points), and at most 10 items are kept. The answer is `{ "items": [{ "title", "description" }] }`, possibly empty.
+- **Provider failures:** a timeout gives `504 ai_timeout`, the daily free allocation (Workers AI code 3036) `429 ai_quota_exhausted`, any other provider error `503 ai_unavailable`, and output that isn't the expected JSON `502 ai_malformed_response`. Responses never include provider messages, credentials or reasoning; the server log records only statuses and provider error codes.
+- **Usage limit:** none yet. Cloudflare's account-wide free daily allocation is enough for local development and controlled demonstrations. Before any public deployment, a persistent per-account rate limit is required, so one account can't use up the shared allocation.
+- **Secrets:** `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` have no `VITE_` prefix, so Vite never puts them in the bundle. The function reuses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, which are public anyway.
+- **Size limits:** the 4 MiB AI request limit stays below Vercel's 4.5 MB request body limit; the 5 MiB posting photo limit is unchanged, so a client will need to shrink larger photos before analysis.
+- **Local development:** `vite.config.ts` loads only the four variables the function reads into the dev server's Node process and serves the route there. It applies the same 4 MiB limit while reading, before the function's own checks, so locally an oversized body gets `413` even before authentication.
+- **Dependencies:** none beyond Node's built-in `fetch`. The file imports nothing from `src/`, so Vercel can bundle it on its own; its limits repeat those in `postingDraft.ts`.
 
 ## Boundaries
 
@@ -100,7 +116,7 @@ Data flow: component → composable (only when useful) → typed data function �
 ## Planned flows and constraints
 
 - **Public reads:** other people's postings come only from the `nearby_postings` function, which returns the exact pickup location and optional address but never an owner id, email or hidden name. Owners read their own rows directly under RLS. Postings are created only by the `create_posting` function, which inserts a posting, its items and its photo references in one transaction (see [data model](data-model.md#creating-postings)).
-- **AI posting:** the photo is uploaded to authorized storage and analysed by the endpoint, which returns structured suggestions. The user edits them, and only confirmed entries are saved.
+- **AI posting:** the wizard sends the group photo to `/api/analyze-items`, which returns structured suggestions without storing the photo. The user edits them, and only confirmed entries are published as usual.
 - **Performance:**
   - fetch only map-card fields for nearby results, with bounded result sizes;
   - search within the fetched results locally; discard stale responses;

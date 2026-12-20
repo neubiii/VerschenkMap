@@ -146,8 +146,7 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 
 ## Planned
 
-- **Collection reports for owners:** showing and dismissing reports in My postings isn't built yet.
-- **AI analysis** (`analyzeItems`): verifies access to the image and never auto-publishes.
+- **AI analysis:** `/api/analyze-items` receives the photo's bytes directly and stores nothing, so it needs no table, bucket or policy; suggestions are only published through `create_posting` after the user reviews them (see [architecture](architecture.md#ai-item-recognition)).
 - **Open:** categories and filter fields; further photo rules.
 
 ## Geo queries
