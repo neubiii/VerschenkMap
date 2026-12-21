@@ -6,6 +6,7 @@ export const AI_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 
 const MODEL = '@cf/google/gemma-4-26b-a4b-it'
 const AUTH_TIMEOUT_MS = 10_000
+const USAGE_TIMEOUT_MS = 10_000
 const AI_TIMEOUT_MS = 30_000
 
 const PROMPT = `This photo shows objects someone is giving away for free. List each distinct object a passer-by could take, at most ${MAX_ITEMS}. For each, give a short title of at most ${TITLE_MAX_LENGTH} characters and a brief description of what is visible, such as condition, colour and size, of at most ${DESCRIPTION_MAX_LENGTH} characters. Write in English. Don't guess brands or details that aren't visible. Respond with only a JSON object of the form {"items":[{"title":"...","description":"..."}]}. If there are no such objects, respond with {"items":[]}.`
@@ -17,6 +18,8 @@ type ErrorCode =
   | 'unreadable_request'
   | 'image_too_large'
   | 'unsupported_image_type'
+  | 'account_quota_exhausted'
+  | 'usage_unavailable'
   | 'ai_timeout'
   | 'ai_quota_exhausted'
   | 'ai_unavailable'
@@ -54,6 +57,32 @@ async function verifiedUser(supabaseUrl: string, publishableKey: string, token: 
     return 'unavailable'
   }
   return { id: user.id }
+}
+
+// As the caller, so the database counts for auth.uid(). Only a confirmed count admits the analysis.
+async function consumeAnalysis(supabaseUrl: string, publishableKey: string, token: string) {
+  let response: Response
+  try {
+    response = await fetch(`${supabaseUrl}/rest/v1/rpc/consume_ai_analysis`, {
+      method: 'POST',
+      headers: {
+        apikey: publishableKey,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
+    })
+  } catch (error) {
+    console.error('analyze-items: usage limit unreachable', isTimeout(error) ? 'timeout' : error)
+    return 'unavailable'
+  }
+  const body: unknown = await response.json().catch(() => undefined)
+  const remaining = typeof body === 'number' && Number.isInteger(body) && body >= 0 && body <= 9
+  if (response.ok && remaining) return 'admitted'
+  if (isRecord(body) && body.code === '54000') return 'exhausted'
+  console.error('analyze-items: usage limit answered', response.status, isRecord(body) && body.code)
+  return 'unavailable'
 }
 
 // Stops reading at the limit, so an oversized upload is never buffered whole.
@@ -206,6 +235,10 @@ export async function POST(request: Request) {
   if (image === 'unreadable') return fail(400, 'unreadable_request')
   const type = imageType(image)
   if (!type) return fail(415, 'unsupported_image_type')
+
+  const usage = await consumeAnalysis(supabaseUrl, publishableKey, token)
+  if (usage === 'exhausted') return fail(429, 'account_quota_exhausted')
+  if (usage === 'unavailable') return fail(503, 'usage_unavailable')
 
   return recognizeItems(accountId, apiToken, image, type)
 }
