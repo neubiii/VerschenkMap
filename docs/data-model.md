@@ -11,13 +11,14 @@ The schema is defined in `supabase/migrations/` (see below). Posting publishes t
 
 ## Schema
 
-`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` the `taken` status from `20261217120000_mark_items_taken.sql`, `update_posting_details` from `20261217130000_update_posting_details.sql`, and `collection_reports` from `20261218120000_collection_reports.sql`:
+`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` the `taken` status from `20261217120000_mark_items_taken.sql`, `update_posting_details` from `20261217130000_update_posting_details.sql`, `collection_reports` from `20261218120000_collection_reports.sql`, and `ai_analysis_usage` from `20261221120000_ai_analysis_usage.sql`:
 
 ```text
 auth.users 1 ── 0..1 profiles
      ├── 0..N postings 1 ── 1..N posting_items 1 ── 0..N collection_reports
      │             1 ── 0..N posting_photo_references N ── 1 storage.objects
-     └── 0..N collection_reports (as reporter)
+     ├── 0..N collection_reports (as reporter)
+     └── 0..1 ai_analysis_usage
 ```
 
 **`profiles`:** `user_id` (PK, FK to `auth.users`) and `display_name` (1–50 characters). Only the public name: no email, phone or address. Not created at sign-up; a user adds it when they want their name shown.
@@ -57,6 +58,8 @@ auth.users 1 ── 0..1 profiles
 | `dismissed_at` | Set when the owner dismisses the report; the row is kept |
 
 One report per finder per item (`unique (item_id, reporter_id)`), so a dismissed reporter can't report the same item again, and at most one active report per item (partial unique index on `item_id` where `dismissed_at is null`, also used by `nearby_postings`). An index on `(reporter_id, created_at)` serves the rate limit.
+
+**`ai_analysis_usage`:** internal, one counter per account: `user_id` (PK, FK to `auth.users`, deleted with it), `usage_date` (the UTC day counted) and `analyses` (1–10). Clients have no privileges on it.
 
 **`posting_photo_references`:** internal, one row per photo a posting uses. `object_id` is the primary key and an FK to `storage.objects (id)` with `on delete restrict`; `posting_id` is an FK to `postings`, deleted with it. Clients have no privileges on it.
 
@@ -136,6 +139,15 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 - Another finder can't report an item while it has an active report, so a second, genuine finder's thanks are refused until the first report is dismissed.
 - Owners aren't notified; they see reports only when they read their postings.
 
+## AI analysis usage
+
+`consume_ai_analysis()` is the only access to `ai_analysis_usage`, called by `/api/analyze-items` with the caller's token before each analysis (see [architecture](architecture.md#ai-item-recognition)). It is `security definer` with an empty `search_path`, executable only by `authenticated`, takes no arguments and counts for `auth.uid()`.
+
+- **Limit:** 10 analyses per account per UTC calendar day (`now() at time zone 'utc'`, independent of the session's time zone), resetting at midnight UTC. It returns the analyses left today; errors are `42501` not signed in and `54000` the limit, which leaves the counter unchanged.
+- **Atomic:** one `insert … on conflict (user_id) do update … where` either starts the day at 1 or adds one below 10. Concurrent calls of one account wait for each other's row lock and see the committed count, so at most 10 are admitted.
+- **Day boundary:** the stored date never goes back. A request dated before midnight that reaches the row after one dated after it is counted on the later day, so it can't reset a day that has started.
+- **Limitations:** several accounts get several allowances. A counted analysis is never refunded. Deleting an account deletes its counter.
+
 ## Privacy
 
 - **RLS hides rows, not columns.** That's why other people's postings are read only through `nearby_postings`, never from the tables.
@@ -146,8 +158,6 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 
 ## Planned
 
-- **Collection reports for owners:** showing and dismissing reports in My postings isn't built yet.
-- **AI analysis** (`analyzeItems`): verifies access to the image and never auto-publishes.
 - **Open:** categories and filter fields; further photo rules.
 
 ## Geo queries

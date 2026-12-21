@@ -18,10 +18,11 @@ This is a learning and portfolio project, not a public product.
 
 - Posting: up to 10 items with optional photos, then a pickup spot chosen on the map or from address suggestions while typing, with an editable address filled in from the pin. Publishing requires signing in, uploads the photos to Supabase Storage and saves the posting in one database transaction; the draft is kept while you sign in. Anonymous by default, or with a display name.
 
+- AI item suggestions: after choosing a group photo (up to 4 MB), a signed-in user can let AI suggest an editable entry for each object in it. The photo is sent to Cloudflare for analysis, isn't stored by VerschenkMap, and suggestions only fill an empty item list.
+
 **Planned**
 
 - Further filters for available items (not yet decided).
-- Upload one photo and let AI suggest an entry for each object in it.
 
 ## Tech stack
 
@@ -31,7 +32,7 @@ This is a learning and portfolio project, not a public product.
 - Supabase Auth, PostgreSQL/PostGIS and Storage (`@supabase/supabase-js`)
 - Geoapify geocoding for the pickup address (plain `fetch`, no client library)
 - ESLint and Prettier
-- Planned: one server-side TypeScript function for AI image analysis
+- Cloudflare Workers AI for item recognition, called by one server-side TypeScript function (`api/analyze-items.ts`)
 
 ## Running locally
 
@@ -52,6 +53,19 @@ For address suggestions when posting, create an API key at [Geoapify](https://my
 | `npm run lint` | ESLint with auto-fix |
 | `npm run format:check` | Prettier check of `src/` |
 | `npm run build` | Type-check and production build |
+
+### AI item recognition endpoint
+
+`npm run dev` also serves `POST /api/analyze-items` (on Vercel it runs as a function from `api/`), which the posting form's "Suggest items" calls. It needs two server-only variables in `.env.local`, without a `VITE_` prefix, so they never reach the browser: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a token with Workers AI permission). Restart the dev server after changing them. Any signed-in account can use it, up to 10 analyses a day (UTC), counted in the database, so apply `supabase/migrations/20261221120000_ai_analysis_usage.sql` first. Every request that reaches Cloudflare also counts against the Cloudflare account's shared free daily allocation, which the per-account limit doesn't guarantee against running out. To try it, sign in to the app, copy the `access_token` field from DevTools → Application → Local Storage → `sb-<project-ref>-auth-token` (it expires after about an hour), and send a photo:
+
+```bash
+curl -i -X POST http://localhost:5173/api/analyze-items \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: image/jpeg" \
+  --data-binary @photo.jpg
+```
+
+A JPEG, PNG or WebP photo up to 4 MiB returns `{"items":[{"title":"…","description":"…"}]}`; failures return `{"error":"<code>"}` with the status listed in [Architecture](docs/architecture.md#ai-item-recognition).
 
 ## Documentation
 
