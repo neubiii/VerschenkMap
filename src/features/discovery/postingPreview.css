@@ -1,0 +1,195 @@
+/* Hover card and selected preview, built by postingPreview.ts, on the map and in Saved items. Each
+   rule starts with .listing-card or .listing-preview, so it outranks Leaflet's popup link colour
+   and paragraph margins. */
+.listing-card,
+.listing-preview {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--color-ink);
+}
+
+.listing-card .listing-card-summary {
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-marker-item);
+}
+
+.listing-card .listing-facts,
+.listing-preview .listing-facts {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  color: var(--color-muted);
+  list-style: none;
+}
+
+.listing-card .listing-facts li,
+.listing-preview .listing-facts li {
+  display: flex;
+  gap: 0.375rem;
+  align-items: flex-start;
+}
+
+/* Aligns the 14px icon with the first line of text. */
+.listing-card .listing-facts svg,
+.listing-preview .listing-facts svg {
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+}
+
+.listing-preview .listing-preview-type {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-marker-item);
+}
+
+.listing-preview .listing-preview-title {
+  margin: 0.125rem 0 0.375rem;
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+
+.listing-preview .listing-preview-items {
+  margin: 0 0 0.5rem;
+  padding-left: 1.125rem;
+}
+
+.listing-preview .listing-preview-items li + li {
+  margin-top: 0.5rem;
+}
+
+.listing-preview .listing-item-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* A fixed shape, so the preview has its final size before a photo loads and Leaflet pans the map
+   to fit it correctly. */
+.listing-preview .listing-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  margin: 0.25rem 0 0.375rem;
+  object-fit: cover;
+  background: var(--color-sidebar);
+  border-radius: 0.375rem;
+}
+
+.listing-preview .listing-item-description {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.listing-preview .listing-facts {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--color-line);
+}
+
+.listing-preview .listing-actions {
+  margin-top: 0.75rem;
+}
+
+/* 2.75rem matches the header's touch targets. */
+.listing-preview .listing-action {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  text-decoration: none;
+  cursor: pointer;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+}
+
+.listing-preview .listing-action + .listing-action {
+  margin-top: 0.5rem;
+}
+
+.listing-preview .listing-action:hover {
+  background: var(--color-sidebar);
+}
+
+.listing-preview .listing-action:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+.listing-preview .listing-action-save,
+.listing-preview .listing-action-confirm {
+  color: var(--color-marker-item);
+  border-color: var(--color-marker-item);
+}
+
+.listing-preview .listing-action-saved,
+.listing-preview .listing-action-confirm {
+  color: var(--color-surface);
+  background: var(--color-marker-item);
+}
+
+.listing-preview .listing-action-saved:hover,
+.listing-preview .listing-action-confirm:hover {
+  background: color-mix(in srgb, var(--color-marker-item) 85%, black);
+}
+
+/* One item's report action: a button, or the confirmation, followed by its status. */
+.listing-preview .listing-collect {
+  margin: 0.5rem 0;
+}
+
+.listing-preview .listing-collect-panel {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.listing-preview .listing-collect-panel .listing-note {
+  margin: 0;
+}
+
+.listing-preview .listing-collect-panel .listing-action + .listing-action {
+  margin-top: 0;
+}
+
+/* The checkbox row is as tall as the buttons, so it is as easy to tap. */
+.listing-preview .listing-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.listing-preview .listing-check input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--color-marker-item);
+}
+
+.listing-preview .listing-action[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+/* Focused only programmatically, when the buttons before it are gone. */
+.listing-preview .listing-collect-status:focus {
+  outline: none;
+}
+
+/* An empty save status collapses into the next note's margin, so it adds no space. */
+.listing-preview .listing-note {
+  margin: 0.375rem 0 0;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}

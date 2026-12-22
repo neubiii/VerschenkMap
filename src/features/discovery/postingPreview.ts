@@ -1,7 +1,8 @@
 import type { LatLngLiteral } from 'leaflet'
 import type { ReportOutcome } from './collectionReport'
 import type { ListingItem, Posting } from './listing'
-import { isPostingSaved, toggleSavedPosting } from './savedPostings'
+import type { SaveOutcome } from './savedPostings'
+import './postingPreview.css'
 
 export type IconName =
   'item' | 'age' | 'distance' | 'address' | 'poster' | 'save' | 'saved' | 'external'
@@ -19,7 +20,53 @@ export type ReportItem = {
   pending: (item: ListingItem) => PendingReport | undefined
 }
 
+// Reports not answered yet, by account and item, so a preview reopened meanwhile shows its report
+// and then its outcome instead of offering it again. `send` stores the report and applies its
+// outcome.
+export function reportTracker() {
+  const pending = new Map<string, PendingReport>()
+  return (
+    userId: string,
+    send: (item: ListingItem, sendThanks: boolean) => Promise<ReportOutcome>,
+  ): ReportItem => ({
+    send: (item, sendThanks) => {
+      const key = `${userId}/${item.id}`
+      const outcome = send(item, sendThanks)
+      const entry = { sendThanks, outcome }
+      pending.set(key, entry)
+      void outcome.finally(() => {
+        if (pending.get(key) === entry) pending.delete(key)
+      })
+      return outcome
+    },
+    pending: (item) => pending.get(`${userId}/${item.id}`),
+  })
+}
+
+export type SaveChange = { save: boolean; outcome: Promise<SaveOutcome> }
+
+// Saves or removes the posting as the account signed in when the preview opened. `pending` is a
+// change sent from an earlier preview and not answered yet.
+export type SaveControl = {
+  // Undefined while unknown: the account's saved postings are loading or couldn't be loaded.
+  saved: () => boolean | undefined
+  // Settles once the account's saved postings have loaded, or failed to.
+  loaded: Promise<void>
+  pending: () => SaveChange | undefined
+  change: (save: boolean) => SaveChange
+}
+
 export type SignInLink = { href: string; open: () => void }
+
+export type PreviewOptions = {
+  // Approximate, from the map's discovery centre; left out where there is none.
+  distance?: string
+  // For guests, who sign in to save or report.
+  signIn?: SignInLink
+  save?: SaveControl
+  // Left out on the account's own postings.
+  report?: ReportItem
+}
 
 const DAY = 86_400_000
 const ITEM_NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
@@ -45,7 +92,7 @@ function daysSince(date: Date) {
   return Math.round((startOfDay(new Date()) - startOfDay(date)) / DAY)
 }
 
-function postingAge(date: Date) {
+export function postingAge(date: Date) {
   const days = daysSince(date)
   if (days === 0) return 'today'
   return `${days} ${days === 1 ? 'day' : 'days'} ago`
@@ -82,12 +129,9 @@ export function markerContent(posting: Posting, icon: IconFactory) {
   return element('span', 'listing-marker', icon('item'), age)
 }
 
-// `distance` is the approximate distance text, which the map derives from its discovery centre.
-function postingFacts(posting: Posting, distance: string, icon: IconFactory) {
-  const facts: [IconName, string][] = [
-    ['age', `Posted ${postingAge(posting.createdAt)}`],
-    ['distance', distance],
-  ]
+function postingFacts(posting: Posting, icon: IconFactory, distance?: string) {
+  const facts: [IconName, string][] = [['age', `Posted ${postingAge(posting.createdAt)}`]]
+  if (distance) facts.push(['distance', distance])
   if (posting.pickupAddress) facts.push(['address', `Pickup: ${posting.pickupAddress}`])
   facts.push([
     'poster',
@@ -109,30 +153,102 @@ function googleMapsUrl({ lat, lng }: LatLngLiteral) {
   return url.href
 }
 
-function postingActions(posting: Posting, icon: IconFactory, signIn?: SignInLink) {
-  const save = element('button', 'listing-action listing-action-save')
-  save.type = 'button'
-  const saveStatus = element('p', 'listing-note')
-  saveStatus.setAttribute('role', 'status')
-  // A toggle button: aria-pressed carries the saved state, so the label must not change with it.
-  const showSaved = (saved: boolean, changed: boolean) => {
-    save.setAttribute('aria-pressed', String(saved))
-    save.replaceChildren(icon(saved ? 'saved' : 'save'), 'Save posting')
-    if (saved) saveStatus.textContent = 'Saved in this browser only.'
-    else saveStatus.textContent = changed ? 'Removed from saved postings.' : ''
+function saveMessage(outcome: SaveOutcome, save: boolean) {
+  switch (outcome.status) {
+    case 'saved':
+      return 'Saved to your Saved items.'
+    case 'removed':
+      return 'Removed from your Saved items.'
+    case 'unavailable':
+      return 'This posting is no longer available, so it can’t be saved.'
+    case 'signed-out':
+      return 'Your sign-in has ended. Sign in again to change your Saved items.'
+    case 'failed':
+      return save
+        ? 'The posting couldn’t be saved. Trying again is safe.'
+        : 'The posting couldn’t be removed from your Saved items. Trying again is safe.'
   }
-  showSaved(isPostingSaved(posting.id), false)
-  save.addEventListener('click', () => showSaved(toggleSavedPosting(posting.id), true))
+}
 
+// The label carries the saved state, with a hidden part naming what a click does, so the button
+// isn't also marked pressed. It is disabled while the saved postings load; if they couldn't be loaded
+// it is a plain button that saves, which is safe if it is saved already. Only one change at a time: a
+// change in flight ignores further clicks.
+function saveAction(control: SaveControl, icon: IconFactory) {
+  const button = element('button', 'listing-action listing-action-save')
+  button.type = 'button'
+  const status = element('p', 'listing-note')
+  status.setAttribute('role', 'status')
+  let sending = false
+  let loading = control.saved() === undefined
+  let changed = false
+
+  const update = () => {
+    const saved = control.saved() === true
+    button.classList.toggle('listing-action-saved', saved)
+    if (sending || loading) button.setAttribute('aria-disabled', 'true')
+    else button.removeAttribute('aria-disabled')
+    if (saved) {
+      const action = element('span', 'visually-hidden', ', remove from Saved items')
+      button.replaceChildren(icon('saved'), 'Posting saved', action)
+    } else {
+      button.replaceChildren(icon('save'), 'Save posting')
+    }
+  }
+  const show = (message: string) => {
+    update()
+    status.textContent = message
+  }
+  async function settle({ save, outcome }: SaveChange) {
+    sending = true
+    changed = true
+    show(save ? 'Saving…' : 'Removing from your Saved items…')
+    const answer = await outcome
+    sending = false
+    show(saveMessage(answer, save))
+  }
+  const unknownMessage = () =>
+    control.saved() === undefined
+      ? 'Couldn’t check whether you saved this posting. Saving it again is safe.'
+      : ''
+
+  button.addEventListener('click', () => {
+    if (!sending && !loading) void settle(control.change(control.saved() !== true))
+  })
+  if (loading) {
+    void control.loaded.then(() => {
+      loading = false
+      if (changed) update()
+      else show(unknownMessage())
+    })
+  }
+  const pending = control.pending()
+  if (pending) void settle(pending)
+  else show(loading ? 'Checking whether you saved this posting…' : '')
+  return { button, status }
+}
+
+function postingActions(posting: Posting, icon: IconFactory, options: PreviewOptions) {
   const newTab = element('span', 'visually-hidden', ' (opens in a new tab)')
   const directions = element('a', 'listing-action', icon('external'), 'Open in Google Maps', newTab)
   directions.href = googleMapsUrl(posting.position)
   directions.target = '_blank'
   directions.rel = 'noopener noreferrer'
 
-  const actions = element('div', 'listing-actions', save, directions, saveStatus)
+  const actions = element('div', 'listing-actions')
+  if (options.save) {
+    const save = saveAction(options.save, icon)
+    actions.append(save.button, directions, save.status)
+  } else {
+    actions.append(directions)
+  }
+  const { signIn } = options
   if (signIn) {
-    const link = element('a', 'listing-action', 'Sign in to report an item you collected')
+    const link = element(
+      'a',
+      'listing-action',
+      'Sign in to save this posting or report an item you collected',
+    )
     link.href = signIn.href
     link.addEventListener('click', (event) => {
       event.preventDefault()
@@ -273,16 +389,9 @@ function collectAction(item: ListingItem, report: ReportItem) {
   return action
 }
 
-// The selected preview (popup): every item and the actions. Without `collect`, as on the account's
-// own postings, it offers no report.
-export function postingPreview(
-  posting: Posting,
-  distance: string,
-  icon: IconFactory,
-  collect?: ReportItem | SignInLink,
-) {
-  const report = collect && 'send' in collect ? collect : undefined
-  const signIn = collect && !('send' in collect) ? collect : undefined
+// The selected preview, in a map popup or a dialog: every item and the actions.
+export function postingPreview(posting: Posting, icon: IconFactory, options: PreviewOptions) {
+  const { report } = options
   const itemActions = (entry: ListingItem) => (report ? [collectAction(entry, report)] : [])
   const [item, ...others] = posting.items
   const preview = element(
@@ -312,12 +421,15 @@ export function postingPreview(
     )
     preview.append(element('ul', 'listing-preview-items', ...entries))
   }
-  preview.append(postingFacts(posting, distance, icon), postingActions(posting, icon, signIn))
+  preview.append(
+    postingFacts(posting, icon, options.distance),
+    postingActions(posting, icon, options),
+  )
   return preview
 }
 
 // Hover summarises a posting without item names or actions; selection shows the full preview.
 export function hoverCard(posting: Posting, distance: string, icon: IconFactory) {
   const summary = element('p', 'listing-card-summary', itemCountText(posting.items.length))
-  return element('div', 'listing-card', summary, postingFacts(posting, distance, icon))
+  return element('div', 'listing-card', summary, postingFacts(posting, icon, distance))
 }

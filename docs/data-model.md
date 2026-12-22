@@ -2,7 +2,7 @@
 
 ## Current
 
-The schema is defined in `supabase/migrations/` (see below). Posting publishes through `create_posting`; Explore reads through `nearby_postings`. Finders report collected items from Explore through `report_collection`; owners see the reports on their items in My postings and dismiss them through `dismiss_collection_report`.
+The schema is defined in `supabase/migrations/` (see below). Posting publishes through `create_posting`; Explore reads through `nearby_postings`; Saved items through `my_saved_postings`. Finders report collected items from Explore through `report_collection`; owners see the reports on their items in My postings and dismiss them through `dismiss_collection_report`.
 
 - **Accounts:** Supabase Auth users (`auth.users`, email and password). The app reads only the signed-in user's own email, creation date, profile name and postings.
 - **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
@@ -11,13 +11,14 @@ The schema is defined in `supabase/migrations/` (see below). Posting publishes t
 
 ## Schema
 
-`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` the `taken` status from `20261217120000_mark_items_taken.sql`, `update_posting_details` from `20261217130000_update_posting_details.sql`, `collection_reports` from `20261218120000_collection_reports.sql`, and `ai_analysis_usage` from `20261221120000_ai_analysis_usage.sql`:
+`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` the `taken` status from `20261217120000_mark_items_taken.sql`, `update_posting_details` from `20261217130000_update_posting_details.sql`, `collection_reports` from `20261218120000_collection_reports.sql`, `ai_analysis_usage` from `20261221120000_ai_analysis_usage.sql`, and `saved_postings` from `20261222120000_saved_postings.sql`:
 
 ```text
 auth.users 1 ── 0..1 profiles
      ├── 0..N postings 1 ── 1..N posting_items 1 ── 0..N collection_reports
      │             1 ── 0..N posting_photo_references N ── 1 storage.objects
      ├── 0..N collection_reports (as reporter)
+     ├── 0..N saved_postings N ── 1 postings
      └── 0..1 ai_analysis_usage
 ```
 
@@ -59,6 +60,8 @@ auth.users 1 ── 0..1 profiles
 
 One report per finder per item (`unique (item_id, reporter_id)`), so a dismissed reporter can't report the same item again, and at most one active report per item (partial unique index on `item_id` where `dismissed_at is null`, also used by `nearby_postings`). An index on `(reporter_id, created_at)` serves the rate limit.
 
+**`saved_postings`:** an account's bookmark of a whole posting: `user_id` (FK to `auth.users`, defaults to `auth.uid()`), `posting_id` (FK to `postings`) and `created_at`. The primary key `(user_id, posting_id)` saves a posting once per account; both keys cascade, so withdrawing a posting or deleting an account deletes its bookmarks. An index on `posting_id` serves the cascade.
+
 **`ai_analysis_usage`:** internal, one counter per account: `user_id` (PK, FK to `auth.users`, deleted with it), `usage_date` (the UTC day counted) and `analyses` (1–10). Clients have no privileges on it.
 
 **`posting_photo_references`:** internal, one row per photo a posting uses. `object_id` is the primary key and an FK to `storage.objects (id)` with `on delete restrict`; `posting_id` is an FK to `postings`, deleted with it. Clients have no privileges on it.
@@ -67,11 +70,12 @@ The photo approach isn't stored: a group photo sits on the posting, individual p
 
 ## Authorization
 
-- **RLS on every table:** a signed-in user reads only their own profile, postings and items, and the reports on their own items. `anon` has no table privileges.
+- **RLS on every table:** a signed-in user reads only their own profile, postings, items and saved postings, and the reports on their own items. `anon` has no table privileges.
 - **Direct writes:** limited to columns the table constraints fully validate.
   - Profiles: insert, update and delete your own.
   - Postings: delete the whole posting with its items. No direct updates.
   - Items: update `title`, `description` and `sort_order`. Not `status`.
+  - Saved postings: insert (`posting_id` only) and delete your own; select your own. No update.
   - Collection reports: none. Owners may select `id`, `item_id`, `send_thanks`, `created_at` and `dismissed_at`, never `reporter_id`, so a request must name its columns (`select=*` is refused).
 - **Posting details:** `update_posting_details(posting_id, pickup_address, show_display_name, latitude, longitude)`, executable only by `authenticated`, is the only way to change a posting's address, name choice and location. It is `security definer` with an empty `search_path` and changes one posting owned by `auth.uid()` in a single update. Both coordinates or neither: neither keeps the location, and given ones must be within ±90 and ±180. Showing the name needs a profile, as in `create_posting`. The address is trimmed, empty becomes `null`, and the table constraints check its length. It returns the stored address and name choice; errors are `42501` not signed in, `22023` invalid input, `23514` an address too long, and `P0002` for a missing posting and another account's alike.
 - **Marking taken:** `mark_item_taken(item_id)`, executable only by `authenticated`, is the only status change. It is `security definer` with an empty `search_path`, and changes one item of a posting owned by `auth.uid()` from `available` to `taken` in a single update whose condition includes the expected status. Of concurrent attempts only one succeeds. It returns the item's id; errors are `42501` not signed in, `55000` already taken, and `P0002` for a missing item and another account's alike, so it reveals nothing about others' items.
@@ -139,6 +143,17 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 - Another finder can't report an item while it has an active report, so a second, genuine finder's thanks are refused until the first report is dismissed.
 - Owners aren't notified; they see reports only when they read their postings.
 
+## Saved postings
+
+Saving is a direct insert under RLS; a repeat fails the primary key (`23505`), which the client counts as saved, and a withdrawn posting fails the foreign key (`23503`). Removing is a direct delete, which succeeds whether or not the row exists. Any existing posting can be saved, including your own and unlisted ones.
+
+`my_saved_postings()` is the only read of saved postings' details. It is `security definer` with an empty `search_path`, executable only by `authenticated`, takes no arguments and reads the rows of `auth.uid()` (`42501` when not signed in), newest saved first, with no limit or radius.
+
+- **Listed postings:** the same fields as `nearby_postings` (id, coordinates, address, creation time, display name only when shown, group photo path, listed items as JSON), plus `saved_at` and `own`, whether it is the caller's posting. Never an owner id.
+- **No listed item** (all taken or under an active report): only `id` and `saved_at`; every other column is `null`.
+- **Listing rule:** it repeats `nearby_postings`' items condition (`available`, no active collection report); the two must change together.
+- **Limitations:** PostgREST's `max_rows` (1,000) caps a response, so an account with more saved postings sees only the newest 1,000, and Explore's saved state for older ones is unsaved.
+
 ## AI analysis usage
 
 `consume_ai_analysis()` is the only access to `ai_analysis_usage`, called by `/api/analyze-items` with the caller's token before each analysis (see [architecture](architecture.md#ai-item-recognition)). It is `security definer` with an empty `search_path`, executable only by `authenticated`, takes no arguments and counts for `auth.uid()`.
@@ -150,10 +165,11 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 
 ## Privacy
 
-- **RLS hides rows, not columns.** That's why other people's postings are read only through `nearby_postings`, never from the tables.
+- **RLS hides rows, not columns.** That's why other people's postings are read only through `nearby_postings` and, for saved ones, `my_saved_postings`, never from the tables.
 - **Public:** the exact pickup point and optional address are public, since finders need them. The donor's account and email never are.
 - **Photo paths are public,** so they contain no user id. Photo metadata such as EXIF location is public too unless it is removed before upload.
 - **A shown name** is the same on all of that donor's postings, so showing it links them; postings without a name can't be linked.
+- **Saved postings are private:** owners can't see who saved their postings or how many did. Unlisted saved postings return nothing but their id and save time.
 - **Reporters are anonymous to owners:** owners can't read `reporter_id`, so they can't link reports to an account or to each other. Report ids are random. Finders learn nothing about the owner or other reporters; `55000` doesn't say why an item is no longer listed. A retry does tell a reporter whether the owner dismissed their report.
 
 ## Planned

@@ -23,7 +23,7 @@ export type Posting = {
 }
 
 // One row of nearby_postings, which returns only public fields.
-type NearbyPostingRow = {
+export type NearbyPostingRow = {
   id: string
   latitude: number
   longitude: number
@@ -39,7 +39,7 @@ export function photoUrl(path: string | null) {
   return supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl
 }
 
-function toPosting(row: NearbyPostingRow): Posting | undefined {
+export function toPosting(row: NearbyPostingRow): Posting | undefined {
   const items = row.items.map((item) => ({
     id: item.id,
     title: item.title,
@@ -58,6 +58,12 @@ function toPosting(row: NearbyPostingRow): Posting | undefined {
     groupPhotoUrl: photoUrl(row.group_photo_path),
     items: [first, ...others],
   }
+}
+
+// The posting without the given items, or undefined when none is left.
+export function withoutItems(posting: Posting, removed: Set<string>): Posting | undefined {
+  const [first, ...others] = posting.items.filter((item) => !removed.has(item.id))
+  return first ? { ...posting, items: [first, ...others] } : undefined
 }
 
 // The database filters by distance from the exact pickup location, newest first, at most 200.
