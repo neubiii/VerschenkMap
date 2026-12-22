@@ -27,12 +27,19 @@ const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const isSignUp = computed(() => props.mode === 'sign-up')
 
 // Only paths on this site, so a crafted link such as /sign-in?redirect=https://… can't send someone
-// elsewhere after signing in. Browsers treat "//host" and "/\host" as other sites.
+// elsewhere after signing in or from the confirmation email. Parsing it as the browser will catches
+// forms such as "/\host" or "/<tab>/host", which resolve to another site.
 const returnPath = computed<RouteLocationRaw>(() => {
   const redirect = route.query.redirect
-  return typeof redirect === 'string' && /^\/(?![/\\])/.test(redirect)
-    ? redirect
-    : { name: 'profile' }
+  if (typeof redirect !== 'string' || !redirect.startsWith('/')) return { name: 'profile' }
+  try {
+    const url = new URL(redirect, window.location.origin)
+    return url.origin === window.location.origin && !url.pathname.startsWith('//')
+      ? url.pathname + url.search + url.hash
+      : { name: 'profile' }
+  } catch {
+    return { name: 'profile' }
+  }
 })
 
 const emailError = computed(() => {
