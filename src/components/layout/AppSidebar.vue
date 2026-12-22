@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
+import { storeToRefs } from 'pinia'
+import { BookmarkIcon, MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
+import { useAuthStore } from '@/features/auth/authStore'
+import { unseenSaveAccount } from '@/features/discovery/unseenSave'
+
+const { currentUser } = storeToRefs(useAuthStore())
 </script>
 
 <template>
@@ -23,6 +28,18 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
           <RouterLink class="nav-item" :to="{ name: 'post' }">
             <SquarePlusIcon class="nav-icon" :size="20" aria-hidden="true" />
             <span class="nav-label">Post</span>
+          </RouterLink>
+        </li>
+        <li v-if="currentUser">
+          <RouterLink class="nav-item" :to="{ name: 'saved' }">
+            <BookmarkIcon class="nav-icon" :size="20" aria-hidden="true" />
+            <span class="nav-label">
+              Saved items
+              <template v-if="unseenSaveAccount === currentUser.id">
+                <span class="nav-dot" aria-hidden="true"></span>
+                <span class="visually-hidden">(new)</span>
+              </template>
+            </span>
           </RouterLink>
         </li>
       </ul>
@@ -119,6 +136,16 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
   flex-shrink: 0;
 }
 
+.nav-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: 0.25rem;
+  vertical-align: middle;
+  background: var(--color-marker-item);
+  border-radius: 50%;
+}
+
 @media (width < 48rem) {
   .sidebar {
     padding: 0.25rem max(0.5rem, env(safe-area-inset-right))
@@ -136,9 +163,14 @@ import { MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
     flex-direction: row;
   }
 
+  /* Grows with its number of links, so all tabs are equally wide. */
   .nav-list {
     flex: 2;
     flex-direction: row;
+  }
+
+  .nav-list:has(> li:nth-child(3)) {
+    flex: 3;
   }
 
   .nav-list > li {

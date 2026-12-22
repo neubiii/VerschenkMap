@@ -28,7 +28,7 @@ import { useAuthStore } from '@/features/auth/authStore'
 import { supabase } from '@/supabase'
 import { fetchOwnPostingIds, removesItem, reportCollection } from './collectionReport'
 import type { DiscoveryRadius } from './discoveryRadius'
-import { fetchNearbyPostings, type ListingItem, type Posting } from './listing'
+import { fetchNearbyPostings, withoutItems, type ListingItem, type Posting } from './listing'
 import {
   hoverCard,
   markerContent,
@@ -36,11 +36,14 @@ import {
   postingPreview,
   previewTitle,
   reportMessage,
+  reportTracker,
   type IconName,
-  type PendingReport,
-  type ReportItem,
-  type SignInLink,
+  type PreviewOptions,
+  type SaveChange,
+  type SaveControl,
 } from './postingPreview'
+import { fetchSavedPostingIds, removeSavedPosting, savePosting } from './savedPostings'
+import { unseenSaveAccount } from './unseenSave'
 
 const props = defineProps<{
   radius: DiscoveryRadius
@@ -162,11 +165,22 @@ let listingsRequest: AbortController | undefined
 // Items reported, or found no longer listed, since the current read started. A read that started
 // before a report was stored may still return its item, so they are removed from its results too.
 const unlistedItems = new Set<string>()
-// Reports not answered yet, by item, for previews reopened meanwhile.
-const pendingReports = new Map<string, PendingReport & { userId: string }>()
+const trackReport = reportTracker()
 // The signed-in account's postings, whose previews offer no report. Until they load, or if they
 // can't, the report is offered and report_collection refuses it.
 let ownPostings: { userId: string; ids: Set<string> } | undefined
+// The signed-in account's saved postings. `ids` stays undefined while they load, or if they can't,
+// so their state is unknown rather than unsaved. Confirmed changes win over `ids`, which may come
+// from a read that started before them.
+type SavedIds = {
+  userId: string
+  ids?: Set<string>
+  changes: Map<string, boolean>
+  loaded: Promise<void>
+}
+let savedIds: SavedIds | undefined
+// Saves and removals not answered yet, by account and posting, for previews reopened meanwhile.
+const pendingSaves = new Map<string, SaveChange>()
 // Set while setDiscoveryArea's fitBounds runs, so its zoom isn't taken for the visitor's. An
 // animated fit starts zooming a frame later, so this lasts until the fit's moveend.
 let fittingArea = false
@@ -223,10 +237,7 @@ function showHoverPreview(marker: L.Marker, posting: Posting) {
 
 function listedOnly(postings: Posting[]) {
   if (!unlistedItems.size) return postings
-  return postings.flatMap((posting): Posting[] => {
-    const [first, ...others] = posting.items.filter((item) => !unlistedItems.has(item.id))
-    return first ? [{ ...posting, items: [first, ...others] }] : []
-  })
+  return postings.flatMap((posting) => withoutItems(posting, unlistedItems) ?? [])
 }
 
 // The loaded postings by id. Markers read their posting here, since it loses items as they are
@@ -266,24 +277,6 @@ async function sendReport(
   return outcome
 }
 
-function reportItem(userId: string, postingId: string): ReportItem {
-  return {
-    send: (item, sendThanks) => {
-      const outcome = sendReport(userId, postingId, item, sendThanks)
-      const pending = { userId, sendThanks, outcome }
-      pendingReports.set(item.id, pending)
-      void outcome.finally(() => {
-        if (pendingReports.get(item.id) === pending) pendingReports.delete(item.id)
-      })
-      return outcome
-    },
-    pending: (item) => {
-      const pending = pendingReports.get(item.id)
-      return pending?.userId === userId ? pending : undefined
-    },
-  }
-}
-
 async function loadOwnPostings(userId: string | undefined) {
   ownPostings = undefined
   if (!userId) return
@@ -293,12 +286,75 @@ async function loadOwnPostings(userId: string | undefined) {
   } catch {}
 }
 
-function collectOption(posting: Posting): ReportItem | SignInLink | undefined {
+function loadSavedIds(userId: string | undefined) {
+  savedIds = undefined
+  if (!userId) return
+  const account: SavedIds = { userId, changes: new Map(), loaded: Promise.resolve() }
+  account.loaded = fetchSavedPostingIds(userId).then(
+    (ids) => {
+      account.ids = ids
+    },
+    () => {},
+  )
+  savedIds = account
+}
+
+// Looked up each time: signing in again replaces the account's saved postings with a new read.
+function savedAccount(userId: string) {
+  return savedIds?.userId === userId ? savedIds : undefined
+}
+
+function saveControl(userId: string, postingId: string): SaveControl {
+  const key = `${userId}/${postingId}`
+  return {
+    saved: () => {
+      const account = savedAccount(userId)
+      return account?.changes.get(postingId) ?? account?.ids?.has(postingId)
+    },
+    loaded: savedAccount(userId)?.loaded ?? Promise.resolve(),
+    pending: () => pendingSaves.get(key),
+    change: (save) => {
+      const outcome = (save ? savePosting : removeSavedPosting)(userId, postingId).then(
+        (answer) => {
+          const account = savedAccount(userId)
+          if (answer.status === 'saved') {
+            account?.changes.set(postingId, true)
+            // A late answer for an account signed out since never replaces the current one's dot.
+            if (currentUser.value?.id === userId) unseenSaveAccount.value = userId
+          }
+          if (answer.status === 'removed') account?.changes.set(postingId, false)
+          return answer
+        },
+      )
+      const pending = { save, outcome }
+      pendingSaves.set(key, pending)
+      void outcome.finally(() => {
+        if (pendingSaves.get(key) === pending) pendingSaves.delete(key)
+      })
+      return pending
+    },
+  }
+}
+
+// Guests get one sign-in link for both saving and reporting.
+function previewOptions(posting: Posting): PreviewOptions {
+  const distance = approximateLocation(posting.position)
   const userId = currentUser.value?.id
-  if (userId && ownPostings?.userId === userId && ownPostings.ids.has(posting.id)) return
-  if (userId) return reportItem(userId, posting.id)
-  const signIn = { name: 'sign-in', query: { redirect: '/' } }
-  return { href: router.resolve(signIn).href, open: () => void router.push(signIn) }
+  if (!userId) {
+    const signIn = { name: 'sign-in', query: { redirect: '/' } }
+    return {
+      distance,
+      signIn: { href: router.resolve(signIn).href, open: () => void router.push(signIn) },
+    }
+  }
+  const own = ownPostings?.userId === userId && ownPostings.ids.has(posting.id)
+  return {
+    distance,
+    save: saveControl(userId, posting.id),
+    report: own
+      ? undefined
+      : trackReport(userId, (item, sendThanks) => sendReport(userId, posting.id, item, sendThanks)),
+  }
 }
 
 function listingMarker(posting: Posting) {
@@ -306,7 +362,7 @@ function listingMarker(posting: Posting) {
   // A function, so the posting age and its items are current whenever the preview opens.
   marker.bindPopup(() => {
     const shown = currentPosting(posting)
-    return postingPreview(shown, approximateLocation(shown.position), icon, collectOption(shown))
+    return postingPreview(shown, icon, previewOptions(shown))
   }, POPUP_OPTIONS)
   marker.on({
     // Leaflet creates the marker's element, with role="button" and tabindex, only once the marker
@@ -476,12 +532,14 @@ watch(
 
 watch(matchingPostings, showMatchingMarkers)
 
-// An open preview offers reporting as the account signed in when it opened.
+// An open preview offers saving and reporting as the account signed in when it opened.
 watch(
   () => currentUser.value?.id,
   (userId) => {
     closePreview()
+    reportNotice.value = ''
     void loadOwnPostings(userId)
+    loadSavedIds(userId)
   },
   { immediate: true },
 )
@@ -664,202 +722,12 @@ onBeforeUnmount(() => {
   transform: translateY(-50%);
 }
 
-/* Hover card (tooltip) and selected preview (popup), built by postingPreview.ts. */
-.discovery-map :deep(.listing-card),
-.discovery-map :deep(.listing-preview) {
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  color: var(--color-ink);
-}
-
-.discovery-map :deep(.listing-card-summary) {
-  margin: 0 0 0.25rem;
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--color-marker-item);
-}
-
-.discovery-map :deep(.listing-facts) {
-  display: grid;
-  gap: 0.125rem;
-  margin: 0;
-  padding: 0;
-  color: var(--color-muted);
-  list-style: none;
-}
-
-.discovery-map :deep(.listing-facts li) {
-  display: flex;
-  gap: 0.375rem;
-  align-items: flex-start;
-}
-
-/* Aligns the 14px icon with the first line of text. */
-.discovery-map :deep(.listing-facts svg) {
-  flex-shrink: 0;
-  margin-top: 0.125rem;
-}
-
-/* Scrolls on short screens; Leaflet keeps wheel and touch scrolling here from moving the map. */
+/* The preview's own styles are in postingPreview.css. In a popup it scrolls on short screens;
+   Leaflet keeps wheel and touch scrolling here from moving the map. */
 .discovery-map :deep(.listing-preview) {
   max-height: min(26rem, 55dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-.discovery-map :deep(.listing-preview-type) {
-  margin: 0;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--color-marker-item);
-}
-
-.discovery-map :deep(.listing-preview-title) {
-  margin: 0.125rem 0 0.375rem;
-  font-size: 1.0625rem;
-  line-height: 1.3;
-}
-
-.discovery-map :deep(.listing-preview-items) {
-  margin: 0 0 0.5rem;
-  padding-left: 1.125rem;
-}
-
-.discovery-map :deep(.listing-preview-items li + li) {
-  margin-top: 0.5rem;
-}
-
-.discovery-map :deep(.listing-item-title) {
-  margin: 0;
-  font-weight: 600;
-}
-
-/* A fixed shape, so the preview has its final size before a photo loads and Leaflet pans the map
-   to fit it correctly. */
-.discovery-map :deep(.listing-photo) {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  margin: 0.25rem 0 0.375rem;
-  object-fit: cover;
-  background: var(--color-sidebar);
-  border-radius: 0.375rem;
-}
-
-.discovery-map :deep(.listing-item-description) {
-  margin: 0 0 0.5rem;
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-}
-
-.discovery-map :deep(.listing-preview .listing-facts) {
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--color-line);
-}
-
-.discovery-map :deep(.listing-actions) {
-  margin-top: 0.75rem;
-}
-
-/* Overrides Leaflet's popup link colour. 2.75rem matches the header's touch targets. */
-.discovery-map :deep(.listing-action) {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--color-ink);
-  text-decoration: none;
-  cursor: pointer;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
-}
-
-.discovery-map :deep(.listing-action + .listing-action) {
-  margin-top: 0.5rem;
-}
-
-.discovery-map :deep(.listing-action:hover) {
-  background: var(--color-sidebar);
-}
-
-.discovery-map :deep(.listing-action:focus-visible) {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 2px;
-}
-
-.discovery-map :deep(.listing-action-save),
-.discovery-map :deep(.listing-action-confirm) {
-  color: var(--color-marker-item);
-  border-color: var(--color-marker-item);
-}
-
-.discovery-map :deep(.listing-action-save[aria-pressed='true']),
-.discovery-map :deep(.listing-action-confirm) {
-  color: var(--color-surface);
-  background: var(--color-marker-item);
-}
-
-.discovery-map :deep(.listing-action-save[aria-pressed='true']:hover),
-.discovery-map :deep(.listing-action-confirm:hover) {
-  background: color-mix(in srgb, var(--color-marker-item) 85%, black);
-}
-
-/* One item's report action: a button, or the confirmation, followed by its status. */
-.discovery-map :deep(.listing-collect) {
-  margin: 0.5rem 0;
-}
-
-.discovery-map :deep(.listing-collect-panel) {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.discovery-map :deep(.listing-collect-panel .listing-note) {
-  margin: 0;
-}
-
-.discovery-map :deep(.listing-collect-panel .listing-action + .listing-action) {
-  margin-top: 0;
-}
-
-/* The checkbox row is as tall as the buttons, so it is as easy to tap. */
-.discovery-map :deep(.listing-check) {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  min-height: 2.75rem;
-  cursor: pointer;
-}
-
-.discovery-map :deep(.listing-check input) {
-  width: 1.125rem;
-  height: 1.125rem;
-  margin: 0;
-  accent-color: var(--color-marker-item);
-}
-
-.discovery-map :deep(.listing-action[aria-disabled='true']) {
-  cursor: progress;
-  opacity: 0.7;
-}
-
-/* Focused only programmatically, when the buttons before it are gone. */
-.discovery-map :deep(.listing-collect-status:focus) {
-  outline: none;
-}
-
-/* An empty save status collapses into the next note's margin, so it adds no space. */
-.discovery-map :deep(.listing-note) {
-  margin: 0.375rem 0 0;
-  font-size: 0.75rem;
-  color: var(--color-muted);
 }
 
 /* Focus moves to the popup on selection; only keyboard focus needs a visible ring. */

@@ -3,6 +3,7 @@ import AuthView from '@/features/auth/AuthView.vue'
 import ProfileView from '@/features/auth/ProfileView.vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import ExploreView from '@/features/discovery/ExploreView.vue'
+import SavedView from '@/features/discovery/SavedView.vue'
 import PostingView from '@/features/posting/PostingView.vue'
 
 declare module 'vue-router' {
@@ -16,6 +17,7 @@ export const router = createRouter({
   routes: [
     { path: '/', name: 'explore', component: ExploreView },
     { path: '/post', name: 'post', component: PostingView },
+    { path: '/saved', name: 'saved', component: SavedView, meta: { requiresAuth: true } },
     { path: '/profile', name: 'profile', component: ProfileView, meta: { requiresAuth: true } },
     { path: '/sign-in', name: 'sign-in', component: AuthView, props: { mode: 'sign-in' } },
     { path: '/sign-up', name: 'sign-up', component: AuthView, props: { mode: 'sign-up' } },
