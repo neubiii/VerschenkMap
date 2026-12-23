@@ -66,7 +66,7 @@ const OPTIONS = [
   color: var(--color-ink);
   text-align: left;
   cursor: pointer;
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
   border: 1px solid var(--color-line);
   border-radius: 0.5rem;
 }

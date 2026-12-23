@@ -266,7 +266,7 @@ async function withdraw() {
   aspect-ratio: 4 / 3;
   max-height: 18rem;
   object-fit: contain;
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
   border-radius: 0.5rem;
 }
 

@@ -27,8 +27,9 @@ import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
 import { useAuthStore } from '@/features/auth/authStore'
 import { supabase } from '@/supabase'
 import { fetchOwnPostingIds, removesItem, reportCollection } from './collectionReport'
-import type { DiscoveryRadius } from './discoveryRadius'
+import { DEFAULT_DISCOVERY_RADIUS, type DiscoveryRadius } from './discoveryRadius'
 import { fetchNearbyPostings, withoutItems, type ListingItem, type Posting } from './listing'
+import MapToolbar from './MapToolbar.vue'
 import {
   hoverCard,
   markerContent,
@@ -46,13 +47,7 @@ import { fetchSavedPostingIds, removeSavedPosting, savePosting } from './savedPo
 import { unseenSaveAccount } from './unseenSave'
 
 const props = defineProps<{
-  radius: DiscoveryRadius
   search: string
-}>()
-
-const emit = defineEmits<{
-  // Undefined while no result is shown: loading, failed or not configured.
-  postingsShown: [count: number | undefined]
 }>()
 
 // Coarse positioning is enough for a discovery area of a few kilometres and resolves faster than
@@ -95,6 +90,9 @@ const { currentUser } = storeToRefs(useAuthStore())
 const router = useRouter()
 const container = useTemplateRef<HTMLDivElement>('container')
 const icons = useTemplateRef<HTMLSpanElement>('icons')
+const radius = ref<DiscoveryRadius>(DEFAULT_DISCOVERY_RADIUS)
+const canZoomIn = ref(true)
+const canZoomOut = ref(true)
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
 const listings = shallowRef<ListingsState>({ status: supabase ? 'loading' : 'unconfigured' })
@@ -115,20 +113,22 @@ const matchingPostings = computed(() => {
     ),
   )
 })
+// From the same list as the markers, so the toolbar counts what the map shows.
+const postingCount = computed(() =>
+  listings.value.status === 'loaded' ? matchingPostings.value.length : undefined,
+)
 const listingsMessage = computed(() => {
   const state = listings.value
   if (state.status !== 'loaded') return LISTINGS_MESSAGES[state.status]
   return state.postings.length === 0 ? 'No free items in this area right now.' : ''
 })
 // Only in a loaded area with postings, where no other listings message applies. Not announced: it
-// changes with every keystroke, while the header's count already announces each change in the
+// changes with every keystroke, while the toolbar's count already announces each change in the
 // number of matches.
 const searchFeedback = computed(() => {
   if (listingsMessage.value || !normalizedSearch.value) return ''
-  const count = matchingPostings.value.length
-  const search = `your search “${props.search.trim()}”.`
-  if (count === 0) return `No postings match ${search}`
-  return `${count} ${count === 1 ? 'posting matches' : 'postings match'} ${search}`
+  if (matchingPostings.value.length > 0) return ''
+  return `No postings match your search “${props.search.trim()}”.`
 })
 
 const POPUP_OPTIONS: L.PopupOptions = { className: 'listing-popup', minWidth: 240, maxWidth: 260 }
@@ -448,8 +448,6 @@ function showMatchingMarkers(matching: Posting[]) {
       listingMarkers.removeLayer(marker)
     }
   }
-  // Emitted from the same list the markers come from, so the header counts what the map shows.
-  emit('postingsShown', listings.value.status === 'loaded' ? matching.length : undefined)
 }
 
 // Markers of the previous area are removed at once, so the map and the count never show postings
@@ -470,7 +468,7 @@ async function showListings() {
   listings.value = { status: 'loading' }
   let postings: Posting[]
   try {
-    postings = await fetchNearbyPostings(discoveryCenter, props.radius, request.signal)
+    postings = await fetchNearbyPostings(discoveryCenter, radius.value, request.signal)
   } catch {
     if (request === listingsRequest) listings.value = { status: 'failed' }
     return
@@ -494,12 +492,18 @@ function retryListings() {
 function setDiscoveryArea(center: L.LatLng) {
   if (!map || !outsideShade || !discoveryCircle) return
   discoveryCenter = center
-  const ring = circleRing(center, props.radius)
+  const ring = circleRing(center, radius.value)
   outsideShade.setLatLngs([WORLD, ring])
   discoveryCircle.setLatLngs(ring)
   void showListings()
   fittingArea = true
-  map.fitBounds(center.toBounds(props.radius * 2), { padding: FIT_PADDING })
+  map.fitBounds(center.toBounds(radius.value * 2), { padding: FIT_PADDING })
+}
+
+function updateZoomLimits() {
+  if (!map) return
+  canZoomIn.value = map.getZoom() < map.getMaxZoom()
+  canZoomOut.value = map.getZoom() > map.getMinZoom()
 }
 
 // The visitor's own drag, zoom or arrow-key pan while their location is pending. A late location
@@ -525,10 +529,7 @@ function showLocationError(error: GeolocationPositionError) {
   else status.value = 'unavailable'
 }
 
-watch(
-  () => props.radius,
-  () => setDiscoveryArea(discoveryCenter),
-)
+watch(radius, () => setDiscoveryArea(discoveryCenter))
 
 watch(matchingPostings, showMatchingMarkers)
 
@@ -547,7 +548,7 @@ watch(
 onMounted(() => {
   if (!container.value) return
 
-  map = L.map(container.value)
+  map = L.map(container.value, { zoomControl: false })
   addOsmTiles(map)
   // Non-interactive, so drags and zooms pass through both layers to the map.
   outsideShade = L.polygon([], {
@@ -565,6 +566,7 @@ onMounted(() => {
   // `zoomanim` covers animated zooms, `zoom` the rest.
   map.on('zoomanim', ({ zoom }) => resizeMarkers(zoom))
   map.on('zoom', ({ target }) => resizeMarkers(target.getZoom()))
+  map.on('zoomend', updateZoomLimits)
   // Only drags, zooms and arrow-key pans count as the visitor's navigation. movestart isn't used,
   // because resizing the map fires it too.
   map.on('dragstart', stopLocating)
@@ -611,42 +613,53 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="discovery">
-    <div
-      ref="container"
-      class="discovery-map"
-      role="region"
-      aria-label="Map"
-      @keydown.esc="closePreview"
-    ></div>
-    <!-- Cloned into markers and previews, which Leaflet creates outside Vue's rendering. -->
-    <span ref="icons" hidden>
-      <PackageIcon data-icon="item" :size="16" aria-hidden="true" />
-      <ClockIcon data-icon="age" :size="14" aria-hidden="true" />
-      <MapPinIcon data-icon="distance" :size="14" aria-hidden="true" />
-      <SignpostIcon data-icon="address" :size="14" aria-hidden="true" />
-      <UserIcon data-icon="poster" :size="14" aria-hidden="true" />
-      <BookmarkIcon data-icon="save" :size="16" aria-hidden="true" />
-      <BookmarkCheckIcon data-icon="saved" :size="16" aria-hidden="true" />
-      <ExternalLinkIcon data-icon="external" :size="16" aria-hidden="true" />
-    </span>
-    <div class="map-notices">
-      <!-- Always rendered so screen readers announce status changes; once located there is no
+    <MapToolbar
+      v-model:radius="radius"
+      :posting-count="postingCount"
+      :searching="!!normalizedSearch"
+      :can-zoom-in="canZoomIn"
+      :can-zoom-out="canZoomOut"
+      @zoom-in="map?.zoomIn()"
+      @zoom-out="map?.zoomOut()"
+    />
+    <div class="map-area">
+      <div
+        ref="container"
+        class="discovery-map"
+        role="region"
+        aria-label="Map"
+        @keydown.esc="closePreview"
+      ></div>
+      <!-- Cloned into markers and previews, which Leaflet creates outside Vue's rendering. -->
+      <span ref="icons" hidden>
+        <PackageIcon data-icon="item" :size="16" aria-hidden="true" />
+        <ClockIcon data-icon="age" :size="14" aria-hidden="true" />
+        <MapPinIcon data-icon="distance" :size="14" aria-hidden="true" />
+        <SignpostIcon data-icon="address" :size="14" aria-hidden="true" />
+        <UserIcon data-icon="poster" :size="14" aria-hidden="true" />
+        <BookmarkIcon data-icon="save" :size="16" aria-hidden="true" />
+        <BookmarkCheckIcon data-icon="saved" :size="16" aria-hidden="true" />
+        <ExternalLinkIcon data-icon="external" :size="16" aria-hidden="true" />
+      </span>
+      <div class="map-notices">
+        <!-- Always rendered so screen readers announce status changes; once located there is no
         fallback to point out, so the text stays available only to assistive tech. -->
-      <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
-        {{ message }}
-      </p>
-      <div :class="{ 'map-notice': listingsMessage || searchFeedback || reportNotice }">
-        <p class="listings-message" role="status">{{ listingsMessage }}</p>
-        <p class="listings-message" role="status">{{ reportNotice }}</p>
-        <p v-if="searchFeedback" class="listings-message">{{ searchFeedback }}</p>
-        <button
-          v-if="listings.status === 'failed'"
-          class="button notice-action"
-          type="button"
-          @click="retryListings"
-        >
-          Try again
-        </button>
+        <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
+          {{ message }}
+        </p>
+        <div :class="{ 'map-notice': listingsMessage || searchFeedback || reportNotice }">
+          <p class="listings-message" role="status">{{ listingsMessage }}</p>
+          <p class="listings-message" role="status">{{ reportNotice }}</p>
+          <p v-if="searchFeedback" class="listings-message">{{ searchFeedback }}</p>
+          <button
+            v-if="listings.status === 'failed'"
+            class="button button-secondary notice-action"
+            type="button"
+            @click="retryListings"
+          >
+            Try again
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -654,6 +667,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .discovery {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+}
+
+.map-area {
   position: relative;
   display: grid;
 }
@@ -663,7 +685,17 @@ onBeforeUnmount(() => {
   --marker-size: 30px;
 
   isolation: isolate;
+  font-family: inherit;
   background: var(--color-canvas);
+}
+
+/* Drawn over the map, whose tiles would cover its own outline. */
+.map-area:has(> .discovery-map:focus-visible)::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: '';
+  border: 3px solid var(--color-ink);
 }
 
 /* CSS overrides the SVG attributes Leaflet sets, so these layers can use the colour tokens. */
@@ -673,10 +705,16 @@ onBeforeUnmount(() => {
 }
 
 .discovery-map :deep(.discovery-circle) {
-  stroke: var(--color-marker-item);
-  stroke-opacity: 0.6;
+  stroke: var(--color-ink);
+  stroke-opacity: 0.55;
   stroke-width: 2;
   stroke-dasharray: 6 6;
+}
+
+/* Above overlapping markers; Leaflet sets z-index inline. */
+.discovery-map :deep(.listing-icon:focus-visible),
+.discovery-map :deep(.listing-icon[aria-expanded='true']) {
+  z-index: 10000 !important;
 }
 
 /* Leaflet creates marker elements outside this template, so they need :deep(). Negative margins
@@ -693,11 +731,22 @@ onBeforeUnmount(() => {
   place-items: center;
   width: 100%;
   height: 100%;
-  color: var(--color-surface);
-  background: var(--color-marker-item);
+  color: var(--color-accent);
+  background: var(--color-black);
   border: 2px solid var(--color-surface);
   border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+  transition:
+    color var(--transition),
+    background-color var(--transition),
+    border-color var(--transition);
+}
+
+.discovery-map :deep(.listing-icon:hover .listing-marker),
+.discovery-map :deep(.listing-icon[aria-expanded='true'] .listing-marker) {
+  color: var(--color-black);
+  background: var(--color-accent);
+  border-color: var(--color-black);
 }
 
 .discovery-map :deep(.listing-marker > svg) {
@@ -755,7 +804,7 @@ onBeforeUnmount(() => {
     position: absolute;
     inset: -2px;
     content: '';
-    border: 2px solid var(--color-marker-item);
+    border: 2px solid var(--color-black);
     border-radius: 50%;
     opacity: 0;
     animation: listing-pulse 0.8s ease-out 2;
@@ -774,7 +823,7 @@ onBeforeUnmount(() => {
   }
 }
 
-/* Top-right keeps them clear of the zoom control (top-left) and attribution (bottom-right). */
+/* Below the toolbar, at the opposite end from the attribution (bottom-right). */
 .map-notices {
   position: absolute;
   top: 0.625rem;
@@ -783,7 +832,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 0.375rem;
   justify-items: end;
-  max-width: min(24rem, calc(100% - 4.5rem));
+  max-width: min(24rem, calc(100% - 1.25rem));
 }
 
 .map-notice {
@@ -793,7 +842,7 @@ onBeforeUnmount(() => {
   color: var(--color-ink);
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
@@ -805,5 +854,13 @@ onBeforeUnmount(() => {
 
 .notice-action {
   margin-top: 0.375rem;
+}
+
+/* Edge to edge on mobile, where the map needs the full width. */
+@media (width < 48rem) {
+  .discovery {
+    border: 0;
+    border-radius: 0;
+  }
 }
 </style>

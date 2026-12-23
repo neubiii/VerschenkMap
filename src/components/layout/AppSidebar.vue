@@ -60,12 +60,12 @@ const { currentUser } = storeToRefs(useAuthStore())
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 2rem;
   padding: 1rem 0.75rem calc(1rem + env(safe-area-inset-bottom))
     calc(0.75rem + env(safe-area-inset-left));
   overflow-y: auto;
-  background: var(--color-sidebar);
-  border-right: 1px solid var(--color-line);
+  color: var(--color-surface);
+  background: var(--color-black);
 }
 
 .brand {
@@ -85,8 +85,9 @@ const { currentUser } = storeToRefs(useAuthStore())
   place-items: center;
   width: 2.25rem;
   height: 2.25rem;
+  color: var(--color-black);
   background: var(--color-accent);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
   transform: rotate(-4deg);
 }
 
@@ -118,18 +119,26 @@ const { currentUser } = storeToRefs(useAuthStore())
   padding: 0.5rem 0.75rem;
   color: inherit;
   text-decoration: none;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
+  transition:
+    color var(--transition),
+    background-color var(--transition);
+}
+
+.nav-item:focus-visible {
+  outline: 2px solid var(--color-surface);
+  outline-offset: 2px;
 }
 
 .nav-item:not([aria-current='page']):hover {
-  background: rgb(255 255 255 / 0.6);
+  background: rgb(255 255 255 / 0.14);
 }
 
 /* RouterLink sets aria-current on the link to the current view. */
 .nav-item[aria-current='page'] {
   font-weight: 600;
-  background: var(--color-surface);
-  box-shadow: inset 3px 0 0 var(--color-ink);
+  color: var(--color-black);
+  background: var(--color-accent);
 }
 
 .nav-icon {
@@ -142,7 +151,7 @@ const { currentUser } = storeToRefs(useAuthStore())
   height: 0.5rem;
   margin-left: 0.25rem;
   vertical-align: middle;
-  background: var(--color-marker-item);
+  background: var(--color-accent);
   border-radius: 50%;
 }
 
@@ -151,8 +160,6 @@ const { currentUser } = storeToRefs(useAuthStore())
     padding: 0.25rem max(0.5rem, env(safe-area-inset-right))
       calc(0.25rem + env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
     overflow: visible;
-    border-top: 1px solid var(--color-line);
-    border-right: 0;
   }
 
   .brand {
@@ -190,10 +197,6 @@ const { currentUser } = storeToRefs(useAuthStore())
     padding: 0.375rem 0.25rem;
     font-size: 0.8125rem;
     text-align: center;
-  }
-
-  .nav-item[aria-current='page'] {
-    box-shadow: inset 0 -3px 0 var(--color-ink);
   }
 }
 </style>

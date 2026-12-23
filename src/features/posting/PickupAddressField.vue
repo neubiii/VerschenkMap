@@ -309,7 +309,7 @@ defineExpose({ focus: () => input.value?.focus() })
 
 .suggestion:hover,
 .suggestion[aria-selected='true'] {
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
 }
 
 /* Not colour alone: the highlighted option also gets an outline. */

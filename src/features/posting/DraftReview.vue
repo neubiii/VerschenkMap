@@ -313,7 +313,7 @@ function publish() {
   display: grid;
   place-items: center;
   margin: 0;
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
   border-radius: 0.5rem;
 }
 

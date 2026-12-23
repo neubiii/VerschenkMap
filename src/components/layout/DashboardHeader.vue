@@ -1,21 +1,8 @@
 <script setup lang="ts">
 import { SearchIcon } from '@lucide/vue'
-import {
-  DISCOVERY_RADIUS_OPTIONS,
-  type DiscoveryRadius,
-} from '@/features/discovery/discoveryRadius'
+import AccountLink from '@/features/auth/AccountLink.vue'
 
-defineProps<{
-  // Undefined while the map shows no result: loading, failed or not configured.
-  postingCount?: number
-}>()
-
-const radius = defineModel<DiscoveryRadius>('radius', { required: true })
 const search = defineModel<string>('search', { required: true })
-
-function formatRadius(meters: DiscoveryRadius) {
-  return `${meters / 1000} km`
-}
 </script>
 
 <template>
@@ -30,19 +17,9 @@ function formatRadius(meters: DiscoveryRadius) {
         type="search"
         placeholder="Search free items"
       />
-      <label class="visually-hidden" for="discovery-radius">Distance</label>
-      <select id="discovery-radius" v-model="radius" class="distance-select">
-        <option v-for="option in DISCOVERY_RADIUS_OPTIONS" :key="option" :value="option">
-          {{ formatRadius(option) }}
-        </option>
-      </select>
-      <output
-        v-if="postingCount !== undefined"
-        class="posting-count"
-        for="item-search discovery-radius"
-      >
-        {{ postingCount }} {{ postingCount === 1 ? 'posting' : 'postings' }}
-      </output>
+    </div>
+    <div class="account">
+      <AccountLink />
     </div>
   </header>
 </template>
@@ -50,40 +27,38 @@ function formatRadius(meters: DiscoveryRadius) {
 <style scoped>
 .header {
   display: flex;
+  gap: 1.5rem;
   align-items: center;
-  gap: 1rem;
-  padding: 0.75rem 1.5rem;
-  padding-right: calc(1.5rem + env(safe-area-inset-right));
-  background: var(--color-surface);
+  justify-content: space-between;
+  padding: 0.75rem calc(1rem + env(safe-area-inset-right)) 0.75rem 1rem;
+  background: var(--color-accent-soft);
   border-bottom: 1px solid var(--color-line);
 }
 
 .search {
   position: relative;
-  display: flex;
-  flex: 1;
-  gap: 0.5rem;
-  max-width: 40rem;
+  flex: 0 1 28rem;
+  min-width: 12rem;
 }
 
 .search-icon {
   position: absolute;
   top: 50%;
-  left: 0.875rem;
+  left: 1rem;
   color: var(--color-muted);
+  pointer-events: none;
   transform: translateY(-50%);
 }
 
 .search-input {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   min-height: 2.75rem;
-  padding: 0.5rem 1rem 0.5rem 2.5rem;
+  padding: 0.5rem 1rem 0.5rem 2.75rem;
   font: inherit;
   color: var(--color-ink);
-  background: var(--color-sidebar);
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius-pill);
 }
 
 .search-input::placeholder {
@@ -91,22 +66,17 @@ function formatRadius(meters: DiscoveryRadius) {
   opacity: 1;
 }
 
-.distance-select {
-  flex-shrink: 0;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  font: inherit;
-  color: var(--color-ink);
-  background: var(--color-sidebar);
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+.search-input:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 1px;
 }
 
-.posting-count {
-  flex-shrink: 0;
-  align-self: center;
-  font-size: 0.875rem;
-  color: var(--color-muted);
+/* Keeps the bar's height while the session is restored. */
+.account {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 2.75rem;
   white-space: nowrap;
 }
 
@@ -118,12 +88,13 @@ function formatRadius(meters: DiscoveryRadius) {
     border-bottom: 0;
   }
 
-  /* Wraps to two short lines inside the existing row height instead of squeezing the search. */
-  .posting-count {
-    max-width: 4.25rem;
-    font-size: 0.8125rem;
-    line-height: 1.2;
-    white-space: normal;
+  .search {
+    flex: 1;
+  }
+
+  /* The bottom navigation's Profile tab leads to the account, or to signing in. */
+  .account {
+    display: none;
   }
 }
 </style>

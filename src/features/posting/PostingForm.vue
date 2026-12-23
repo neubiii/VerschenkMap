@@ -258,7 +258,7 @@ function next() {
   min-width: 0;
   margin: 0;
   padding: 0.75rem 1rem 1rem;
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
   border: 1px solid var(--color-line);
   border-radius: 0.5rem;
 }

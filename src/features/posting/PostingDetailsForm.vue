@@ -261,7 +261,7 @@ onMounted(() => {
   justify-items: start;
   margin-top: 0.75rem;
   padding: 0.75rem;
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
   border-radius: 0.5rem;
 }
 

@@ -5,17 +5,32 @@
 }
 
 :root {
-  --color-ink: #1d2b29;
-  --color-muted: #4f5d59;
+  --color-ink: #1a1a1a;
+  --color-black: #000000;
+  --color-muted: #595959;
   --color-surface: #ffffff;
-  --color-sidebar: #eef2ec;
-  --color-canvas: #dfe6dc;
-  --color-line: #cfd8cc;
-  --color-accent: #ffd23f;
+  --color-subtle: #f5f5f5;
+  --color-canvas: #ededed;
+  --color-line: #d9d9d9;
+  --color-accent: #ffd21f;
+  --color-accent-soft: #fff8db;
   --color-marker-item: #1b7a3d;
   --color-error: #b3261e;
 
+  --radius-control: 0.625rem;
+  --radius-panel: 1rem;
+  --radius-container: 1.25rem;
+  --radius-pill: 999px;
+
+  --transition: 160ms cubic-bezier(0.2, 0, 0, 1);
+
   color-scheme: light;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition: 0s;
+  }
 }
 
 body {
@@ -38,25 +53,35 @@ body {
   border: 0;
 }
 
-/* 2.75rem matches the header's touch targets. */
+/* 2.75rem is the minimum touch target. */
 .button {
   display: inline-flex;
   gap: 0.5rem;
   align-items: center;
   justify-content: center;
   min-height: 2.75rem;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 1.25rem;
   font: inherit;
   font-weight: 600;
   color: var(--color-ink);
+  text-decoration: none;
   cursor: pointer;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-pill);
+  transition:
+    background-color var(--transition),
+    border-color var(--transition),
+    transform var(--transition);
 }
 
 .button:hover {
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
+  border-color: var(--color-muted);
+}
+
+.button:active {
+  transform: scale(0.97);
 }
 
 .button:focus-visible {
@@ -65,12 +90,24 @@ body {
 }
 
 .button-primary {
-  background: var(--color-accent);
-  border-color: color-mix(in srgb, var(--color-accent) 70%, black);
+  color: var(--color-surface);
+  background: var(--color-black);
+  border-color: var(--color-black);
 }
 
 .button-primary:hover {
-  background: color-mix(in srgb, var(--color-accent) 85%, black);
+  background: #333333;
+  border-color: #333333;
+}
+
+.button-secondary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.button-secondary:hover {
+  background: color-mix(in srgb, var(--color-accent) 88%, black);
+  border-color: transparent;
 }
 
 /* A single-column page beside the navigation, such as Post and Profile. */
@@ -98,7 +135,7 @@ body {
   padding: 1rem 1.25rem 1.25rem;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-panel);
 }
 
 .panel-title {
@@ -137,7 +174,7 @@ body {
   color: var(--color-ink);
   background: var(--color-surface);
   border: 1px solid var(--color-muted);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
 }
 
 textarea.field-input {
@@ -168,11 +205,14 @@ textarea.field-input {
   padding: 0.625rem 0.75rem;
   cursor: pointer;
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
 }
 
 .choice:has(input:checked) {
-  background: var(--color-sidebar);
+  background: var(--color-accent-soft);
   border-color: var(--color-ink);
 }
 

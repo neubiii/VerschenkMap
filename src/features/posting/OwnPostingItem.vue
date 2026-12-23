@@ -352,7 +352,7 @@ async function dismissReport() {
   width: 6rem;
   height: 6rem;
   object-fit: cover;
-  background: var(--color-sidebar);
+  background: var(--color-subtle);
   border-radius: 0.5rem;
 }
 
