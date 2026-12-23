@@ -74,8 +74,9 @@ const search = defineModel<string>('search', { required: true })
 /* Keeps the bar's height while the session is restored. */
 .account {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  min-width: 0;
+  max-width: 50%;
   min-height: 2.75rem;
   white-space: nowrap;
 }

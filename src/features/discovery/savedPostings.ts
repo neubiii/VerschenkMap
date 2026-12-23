@@ -11,6 +11,29 @@ export type SavedPosting =
 // safe.
 export type SaveOutcome = { status: 'saved' | 'removed' | 'unavailable' | 'signed-out' | 'failed' }
 
+// A save or removal not answered yet.
+export type SaveChange = { save: boolean; outcome: Promise<SaveOutcome> }
+
+// 'unknown' when the account's saved postings couldn't be loaded.
+export type SaveState = 'loading' | 'unknown' | 'saved' | 'unsaved'
+
+export function saveMessage(outcome: SaveOutcome, save: boolean) {
+  switch (outcome.status) {
+    case 'saved':
+      return 'Saved to your Saved items.'
+    case 'removed':
+      return 'Removed from your Saved items.'
+    case 'unavailable':
+      return 'This posting is no longer available, so it can’t be saved.'
+    case 'signed-out':
+      return 'Your sign-in has ended. Sign in again to change your Saved items.'
+    case 'failed':
+      return save
+        ? 'The posting couldn’t be saved. Trying again is safe.'
+        : 'The posting couldn’t be removed from your Saved items. Trying again is safe.'
+  }
+}
+
 type SavedPostingRow = { saved_at: string } & (
   (NearbyPostingRow & { own: boolean }) | { id: string; own: null; items: null }
 )

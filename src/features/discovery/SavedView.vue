@@ -11,29 +11,21 @@ import {
 } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  BookmarkXIcon,
-  ClockIcon,
-  ExternalLinkIcon,
-  MapIcon,
-  RotateCwIcon,
-  SignpostIcon,
-  UserIcon,
-  XIcon,
-} from '@lucide/vue'
+import { BookmarkIcon, BookmarkXIcon, MapIcon, RotateCwIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { useAuthStore } from '@/features/auth/authStore'
-import { removesItem, reportCollection } from './collectionReport'
-import { withoutItems } from './listing'
-import SavedPostingCard from './SavedPostingCard.vue'
 import {
-  postingPreview,
-  previewTitle,
+  removesItem,
+  reportCollection,
   reportMessage,
   reportTracker,
-  type IconName,
   type ReportItem,
-} from './postingPreview'
+} from './collectionReport'
+import { withoutItems } from './listing'
+import PostingDetails from './PostingDetails.vue'
+import PostingDialog from './PostingDialog.vue'
+import { postingTitle } from './postingText'
+import SavedPostingCard from './SavedPostingCard.vue'
 import {
   fetchSavedPostings,
   removeSavedPosting,
@@ -44,15 +36,14 @@ import { unseenSaveAccount } from './unseenSave'
 
 // `userId` is the account the entries belong to; removals and reports are sent as that account.
 type SavedState =
-  { status: 'loading' | 'failed' } | { status: 'loaded'; userId: string; entries: SavedPosting[] }
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'loaded'; userId: string; entries: SavedPosting[] }
 
 const route = useRoute()
 const router = useRouter()
 const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
-const icons = useTemplateRef<HTMLSpanElement>('icons')
-const dialog = useTemplateRef<HTMLDialogElement>('dialog')
-const preview = useTemplateRef<HTMLDivElement>('preview')
 const state = shallowRef<SavedState>({ status: 'loading' })
 // Outcomes whose card or dialog is gone: removals, and reports answered after their dialog closed.
 const notice = ref('')
@@ -78,8 +69,7 @@ const statusMessage = computed(() => {
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your saved items…' : ''
   const count = current.entries.length
-  if (count === 0)
-    return 'You haven’t saved any postings yet. Save them from their preview on the map.'
+  if (count === 0) return 'You haven’t saved any postings yet.'
   return `${count} saved ${count === 1 ? 'posting' : 'postings'}, newest saved first.`
 })
 
@@ -89,10 +79,6 @@ const selectedEntry = computed(() => {
   const entry = current.entries.find(({ id }) => id === selectedId.value)
   return entry?.status === 'listed' ? entry : undefined
 })
-
-function icon(name: IconName) {
-  return icons.value?.querySelector(`[data-icon="${name}"]`)?.cloneNode(true) ?? ''
-}
 
 function accountKey(userId: string, id: string) {
   return `${userId}/${id}`
@@ -164,32 +150,10 @@ function reportItem(userId: string, postingId: string): ReportItem {
   })
 }
 
-// Shown after rendering, so the dialog already has its accessible name, and only if the selection
-// survived it, which an account change would have cleared.
-async function openPosting(userId: string, postingId: string, target: HTMLElement | undefined) {
-  if (!dialog.value || !preview.value) return
+function openPosting(postingId: string, target: HTMLElement) {
   notice.value = ''
-  selectedId.value = postingId
-  await nextTick()
-  const shown = selectedEntry.value
-  if (shown?.id !== postingId || !dialog.value || !preview.value || dialog.value.open) return
   opener = target
-  const report = shown.own ? undefined : reportItem(userId, shown.id)
-  preview.value.replaceChildren(postingPreview(shown.posting, icon, { report }))
-  dialog.value.showModal()
-}
-
-function closeDialog() {
-  dialog.value?.close()
-}
-
-// Also after Escape. Focus returns to the card, or to the heading if the card is gone.
-function dialogClosed() {
-  selectedId.value = undefined
-  preview.value?.replaceChildren()
-  const target = opener?.isConnected ? opener : heading.value
-  opener = undefined
-  target?.focus()
+  selectedId.value = postingId
 }
 
 function removalError(outcome: SaveOutcome) {
@@ -214,24 +178,26 @@ async function remove(userId: string, entry: SavedPosting) {
     removalErrors.set(entry.id, removalError(outcome))
     return
   }
-  // Focus on the card would be lost with it; an open dialog closes and moves focus itself.
+  // Focus on the card would be lost with it; closing the dialog moves focus itself.
   const hadFocus = Boolean(document.activeElement?.closest(`[data-saved="${entry.id}"]`))
   state.value = { ...current, entries: current.entries.filter(({ id }) => id !== entry.id) }
   notice.value =
     entry.status === 'listed'
-      ? `Removed “${previewTitle(entry.posting)}” from your Saved items.`
+      ? `Removed “${postingTitle(entry.posting)}” from your Saved items.`
       : 'Removed the posting that’s no longer available from your Saved items.'
   if (hadFocus) heading.value?.focus()
 }
 
-// Closes the dialog once its posting is removed, is no longer listed, or the list is reloaded. After
-// rendering, so the dialog's close handler finds out whether its card still exists.
+// The dialog goes away with its entry: closed, removed, no longer listed, or the list reloading.
+// After rendering, when it is known whether the card that opened it still exists.
 watch(
   selectedEntry,
   (entry) => {
-    if (entry || selectedId.value === undefined) return
+    if (entry) return
     selectedId.value = undefined
-    closeDialog()
+    const target = opener?.isConnected ? opener : heading.value
+    opener = undefined
+    target?.focus()
   },
   { flush: 'post' },
 )
@@ -243,7 +209,6 @@ watch(
     if (userId && unseenSaveAccount.value === userId) unseenSaveAccount.value = undefined
     notice.value = ''
     selectedId.value = undefined
-    closeDialog()
     void loadSaved()
   },
   { immediate: true },
@@ -272,33 +237,37 @@ onBeforeUnmount(() => {
 
 <template>
   <DashboardLayout>
-    <div class="page">
+    <div class="page page-wide">
       <h1 ref="heading" class="page-title" tabindex="-1">Saved items</h1>
       <div class="saved-status">
         <p class="hint" role="status">{{ statusMessage }}</p>
-        <p class="notice" role="status">{{ notice }}</p>
+        <p :class="{ notice }" role="status">{{ notice }}</p>
       </div>
 
-      <div v-if="state.status === 'failed'" class="saved-error">
+      <ul v-if="state.status === 'loading'" class="saved-list" aria-hidden="true">
+        <li v-for="n in 3" :key="n" class="skeleton"></li>
+      </ul>
+
+      <div v-else-if="state.status === 'failed'" class="panel saved-message">
         <p class="field-error" role="alert">
           Your saved items couldn’t be loaded. Check your connection and try again.
         </p>
-        <button class="button" type="button" @click="retry">
+        <button class="button button-secondary" type="button" @click="retry">
           <RotateCwIcon :size="18" aria-hidden="true" />
           Try again
         </button>
       </div>
 
-      <RouterLink
-        v-else-if="state.status === 'loaded' && state.entries.length === 0"
-        class="button button-primary"
-        :to="{ name: 'explore' }"
-      >
-        <MapIcon :size="18" aria-hidden="true" />
-        Explore free items
-      </RouterLink>
+      <div v-else-if="state.entries.length === 0" class="panel saved-message">
+        <span class="saved-message-icon"><BookmarkIcon :size="24" aria-hidden="true" /></span>
+        <p>Open a posting on the map and choose “Save posting” to keep it here.</p>
+        <RouterLink class="button button-primary" :to="{ name: 'explore' }">
+          <MapIcon :size="18" aria-hidden="true" />
+          Explore free items
+        </RouterLink>
+      </div>
 
-      <ol v-else-if="state.status === 'loaded'" class="saved-list">
+      <ol v-else class="saved-list">
         <!-- While its dialog is open, the dialog shows the removal error instead. -->
         <SavedPostingCard
           v-for="entry in state.entries"
@@ -306,106 +275,119 @@ onBeforeUnmount(() => {
           :entry="entry"
           :removing="isRemoving(state.userId, entry.id)"
           :removal-error="selectedId === entry.id ? undefined : removalErrors.get(entry.id)"
-          @open="openPosting(state.userId, entry.id, $event)"
+          @open="openPosting(entry.id, $event)"
           @remove="remove(state.userId, entry)"
         />
       </ol>
     </div>
 
-    <!-- Cloned into the preview, which postingPreview.ts builds outside Vue's rendering. -->
-    <span ref="icons" hidden>
-      <ClockIcon data-icon="age" :size="14" aria-hidden="true" />
-      <SignpostIcon data-icon="address" :size="14" aria-hidden="true" />
-      <UserIcon data-icon="poster" :size="14" aria-hidden="true" />
-      <ExternalLinkIcon data-icon="external" :size="16" aria-hidden="true" />
-    </span>
-
-    <dialog
-      ref="dialog"
-      class="saved-dialog"
-      :aria-label="selectedEntry ? previewTitle(selectedEntry.posting) : undefined"
-      @close="dialogClosed"
+    <PostingDialog
+      v-if="selectedEntry && state.status === 'loaded'"
+      :key="selectedEntry.id"
+      :label="postingTitle(selectedEntry.posting)"
+      @close="selectedId = undefined"
     >
-      <div class="saved-dialog-bar">
-        <button class="button" type="button" autofocus @click="closeDialog">
-          <XIcon :size="18" aria-hidden="true" />
-          Close
-        </button>
-      </div>
-      <div ref="preview"></div>
-      <template v-if="selectedEntry && state.status === 'loaded'">
-        <button
-          class="button saved-dialog-remove"
-          type="button"
-          :aria-disabled="isRemoving(state.userId, selectedEntry.id)"
-          @click="remove(state.userId, selectedEntry)"
-        >
-          <BookmarkXIcon :size="18" aria-hidden="true" />
-          {{ isRemoving(state.userId, selectedEntry.id) ? 'Removing…' : 'Remove from Saved items' }}
-        </button>
-        <p v-if="removalErrors.has(selectedEntry.id)" class="field-error" role="alert">
-          {{ removalErrors.get(selectedEntry.id) }}
-        </p>
-      </template>
-    </dialog>
+      <PostingDetails
+        :posting="selectedEntry.posting"
+        :own="selectedEntry.own"
+        :report="selectedEntry.own ? undefined : reportItem(state.userId, selectedEntry.id)"
+        @close="selectedId = undefined"
+      >
+        <template #actions>
+          <button
+            class="button"
+            type="button"
+            :aria-disabled="isRemoving(state.userId, selectedEntry.id) || undefined"
+            @click="remove(state.userId, selectedEntry)"
+          >
+            <BookmarkXIcon :size="18" aria-hidden="true" />
+            {{
+              isRemoving(state.userId, selectedEntry.id) ? 'Removing…' : 'Remove from Saved items'
+            }}
+          </button>
+          <p
+            v-if="removalErrors.has(selectedEntry.id)"
+            class="field-error removal-error"
+            role="alert"
+          >
+            {{ removalErrors.get(selectedEntry.id) }}
+          </p>
+        </template>
+      </PostingDetails>
+    </PostingDialog>
   </DashboardLayout>
 </template>
 
 <style scoped>
 .saved-status {
-  margin-bottom: 0.75rem;
+  margin-bottom: 1.25rem;
 }
 
-.notice {
+.saved-status p {
   margin: 0;
+}
+
+.saved-status .notice {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
   font-weight: 600;
-}
-
-.saved-error {
-  display: grid;
-  gap: 0.5rem;
-  justify-items: start;
-}
-
-.saved-error .field-error {
-  margin: 0;
+  overflow-wrap: anywhere;
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-control);
 }
 
 .saved-list {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 1.25rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.button[aria-disabled='true'] {
-  cursor: progress;
-}
-
-.saved-dialog {
-  width: min(26rem, calc(100% - 2rem));
-  max-height: calc(100dvh - 2rem);
-  padding: 1rem 1.25rem 1.25rem;
-  color: var(--color-ink);
+.skeleton {
+  height: 15rem;
   background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  border-radius: var(--radius-container);
 }
 
-.saved-dialog::backdrop {
-  background: rgb(0 0 0 / 0.4);
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: skeleton 1s ease-in-out infinite alternate;
+  }
 }
 
-.saved-dialog-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 0.5rem;
+@keyframes skeleton {
+  to {
+    opacity: 0.45;
+  }
 }
 
-.saved-dialog-remove {
-  width: 100%;
-  margin-top: 0.5rem;
+.saved-message {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  padding: 3rem 1.5rem;
+  text-align: center;
+}
+
+.saved-message p {
+  max-width: 24rem;
+  margin: 0;
+}
+
+.saved-message-icon {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  background: var(--color-accent);
+  border-radius: 50%;
+}
+
+.removal-error {
+  flex-basis: 100%;
+  order: 1;
+  margin: 0;
 }
 </style>
