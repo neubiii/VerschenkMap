@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
-import { LogOutIcon } from '@lucide/vue'
+import { LogOutIcon, UserRoundIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import MyPostings from '@/features/posting/MyPostings.vue'
 import { authErrorMessage, signOut } from './auth'
@@ -38,36 +38,32 @@ async function handleSignOut() {
 
 <template>
   <DashboardLayout>
-    <div class="page">
+    <div class="page page-wide">
       <h1 class="page-title">Profile</h1>
 
       <template v-if="currentUser">
-        <section class="panel" aria-labelledby="account-heading">
-          <h2 id="account-heading" class="panel-title">Account</h2>
-          <dl class="account">
-            <div>
-              <dt>Email</dt>
-              <dd>{{ currentUser.email }}</dd>
-            </div>
-            <div>
-              <dt>Account created</dt>
-              <dd>{{ dateFormat.format(new Date(currentUser.created_at)) }}</dd>
-            </div>
-          </dl>
-          <p class="hint">
-            Your email address is never shown to other people. Whether viewers see your name is a
-            separate choice you make for each posting.
-          </p>
-        </section>
-
-        <div class="sign-out">
+        <section class="panel account" aria-labelledby="account-heading">
+          <h2 id="account-heading" class="visually-hidden">Account</h2>
+          <span class="account-icon"><UserRoundIcon :size="26" aria-hidden="true" /></span>
+          <div class="account-text">
+            <p class="account-email">{{ currentUser.email }}</p>
+            <p class="hint">
+              Account created {{ dateFormat.format(new Date(currentUser.created_at)) }}
+            </p>
+          </div>
           <!-- aria-disabled rather than disabled, so the button keeps focus while the request runs. -->
           <button class="button" type="button" :aria-disabled="signingOut" @click="handleSignOut">
             <LogOutIcon :size="18" aria-hidden="true" />
             {{ signingOut ? 'Signing out…' : 'Sign out' }}
           </button>
-          <p v-if="signOutError" class="field-error" role="alert">{{ signOutError }}</p>
-        </div>
+          <p v-if="signOutError" class="field-error account-note" role="alert">
+            {{ signOutError }}
+          </p>
+          <p class="hint account-note">
+            Your email address is never shown to other people. You choose for each posting whether
+            viewers see your name.
+          </p>
+        </section>
 
         <MyPostings />
       </template>
@@ -77,27 +73,40 @@ async function handleSignOut() {
 
 <style scoped>
 .account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  padding: 1.25rem;
+  border-radius: var(--radius-container);
+}
+
+.account-icon {
   display: grid;
-  gap: 0.5rem;
-  margin: 0.5rem 0 0.75rem;
+  flex-shrink: 0;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  background: var(--color-accent);
+  border-radius: 50%;
 }
 
-.account dt {
-  font-size: 0.875rem;
-  color: var(--color-muted);
+.account-text {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
-.account dd {
+.account-email {
   margin: 0;
-  font-weight: 600;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
-.sign-out {
-  margin-top: 1rem;
-}
-
-.sign-out .button[aria-disabled='true'] {
-  cursor: progress;
+.account-note {
+  flex-basis: 100%;
+  margin: 0;
 }
 </style>

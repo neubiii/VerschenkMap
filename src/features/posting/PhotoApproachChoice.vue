@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ImageIcon, ListIcon } from '@lucide/vue'
+import { ArmchairIcon, BookIcon, LampIcon } from '@lucide/vue'
 import { PHOTO_APPROACH_LABELS, type PhotoApproach } from './postingDraft'
 
 defineProps<{
@@ -13,28 +13,32 @@ defineEmits<{
 const OPTIONS = [
   {
     approach: 'group',
-    icon: ImageIcon,
-    description: 'Take or choose one photo that shows all your objects, then describe each one.',
+    description:
+      'One photo shows everything, then you describe each item. AI can suggest the items.',
   },
   {
     approach: 'individual',
-    icon: ListIcon,
-    description:
-      'Describe each object on its own, with its own photo if you like. Also the way to post without a photo.',
+    description: 'Each item gets its own photo and text. Also the way to post without photos.',
   },
 ] as const
+
+const PICTURED = [LampIcon, ArmchairIcon, BookIcon]
 </script>
 
 <template>
-  <section class="panel" aria-labelledby="approach-heading">
-    <h2 id="approach-heading" class="panel-title">How do you want to add photos?</h2>
+  <section aria-labelledby="approach-heading">
+    <h2 id="approach-heading" class="question">How do you want to add photos?</h2>
     <p v-if="current" class="hint">Switching keeps your items and any photos you’ve added.</p>
 
     <ul class="options">
       <li v-for="option in OPTIONS" :key="option.approach">
         <button class="option" type="button" @click="$emit('choose', option.approach)">
-          <component :is="option.icon" class="option-icon" :size="24" aria-hidden="true" />
-          <span>
+          <span :class="['picture', option.approach]" aria-hidden="true">
+            <span v-for="(icon, index) in PICTURED" :key="index" class="pictured">
+              <component :is="icon" :size="30" />
+            </span>
+          </span>
+          <span class="option-text">
             <span class="option-title">
               {{ PHOTO_APPROACH_LABELS[option.approach] }}
               <span v-if="current === option.approach" class="current">Current choice</span>
@@ -48,27 +52,35 @@ const OPTIONS = [
 </template>
 
 <style scoped>
+.question {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
 .options {
   display: grid;
-  gap: 0.75rem;
-  margin: 0.75rem 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: 1rem;
+  margin: 0.875rem 0 0;
   padding: 0;
   list-style: none;
 }
 
 .option {
   display: flex;
-  gap: 0.875rem;
-  align-items: flex-start;
+  flex-direction: column;
   width: 100%;
-  padding: 0.875rem 1rem;
+  height: 100%;
+  padding: 0.375rem;
   font: inherit;
   color: var(--color-ink);
   text-align: left;
   cursor: pointer;
-  background: var(--color-subtle);
+  background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-container);
+  transition: border-color var(--transition);
 }
 
 .option:hover {
@@ -76,28 +88,76 @@ const OPTIONS = [
 }
 
 .option:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
-.option-icon {
-  flex-shrink: 0;
-  margin-top: 0.125rem;
+.picture {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  justify-content: center;
+  height: 11rem;
+  background: var(--color-card-butter);
+  border-radius: var(--radius-tile);
+}
+
+.picture.individual {
+  background: var(--color-card-sky);
+}
+
+.pictured {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 5rem;
+  background: var(--color-surface);
+  border: 2px solid var(--color-black);
+  border-radius: var(--radius-control);
+}
+
+/* One frame around all items, instead of a frame each. */
+.group .pictured {
+  margin-inline: -0.3125rem;
+  border-inline-width: 0;
+  border-radius: 0;
+}
+
+.group .pictured:first-child {
+  border-inline-start-width: 2px;
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.group .pictured:last-child {
+  border-inline-end-width: 2px;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.option-text {
+  padding: 0.875rem 0.75rem 0.75rem;
 }
 
 .option-title {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
   align-items: center;
+  margin-bottom: 0.125rem;
+  font-size: 1.125rem;
   font-weight: 700;
 }
 
 .current {
-  padding: 0 0.375rem;
-  font-size: 0.75rem;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   background: var(--color-accent);
-  border-radius: 0.25rem;
+  border-radius: var(--radius-pill);
+}
+
+@media (width < 48rem) {
+  .picture {
+    height: 8rem;
+  }
 }
 </style>

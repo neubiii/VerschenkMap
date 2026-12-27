@@ -25,8 +25,8 @@ const searchText = ref('')
    clear of notches and the home indicator. Mobile gives the full width to the map. */
 .explore {
   display: grid;
-  padding: 1rem calc(1rem + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom))
-    1rem;
+  padding: 0.5rem calc(0.5rem + env(safe-area-inset-right))
+    calc(0.5rem + env(safe-area-inset-bottom)) 0.5rem;
 }
 
 @media (width < 48rem) {

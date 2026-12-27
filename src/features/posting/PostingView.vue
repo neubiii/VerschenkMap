@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onUnmounted, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { CircleCheckIcon } from '@lucide/vue'
+import { CheckIcon, SquarePlusIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import DraftReview from './DraftReview.vue'
 import PhotoApproachChoice from './PhotoApproachChoice.vue'
 import PickupLocationPicker from './PickupLocationPicker.vue'
 import PostingForm from './PostingForm.vue'
+import PostingSteps from './PostingSteps.vue'
 import type { PhotoApproach } from './postingDraft'
 import { usePostingStore, type PostingStep } from './postingStore'
 
@@ -43,8 +44,16 @@ const ownedByOtherAccount = computed(
   () => !!draftOwner.value && currentUser.value?.id !== draftOwner.value,
 )
 
-// The focused button disappears with its step, so focus moves to the new heading.
-watch(step, () => heading.value?.focus(), { flush: 'post' })
+// The focused button disappears with its step, so focus moves to the new heading. Scrolled to
+// separately: Safari doesn't focus tapped buttons, so the heading may still have focus.
+watch(
+  step,
+  () => {
+    heading.value?.focus()
+    heading.value?.scrollIntoView({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
 
 // An error from an earlier attempt may no longer apply once the draft is edited.
 watch(step, () => {
@@ -64,14 +73,14 @@ function chooseApproach(next: PhotoApproach) {
 
 <template>
   <DashboardLayout>
-    <div class="page">
+    <div class="page posting">
       <h1 ref="heading" class="page-title" tabindex="-1">
         {{ ownedByOtherAccount ? 'Draft of another account' : STEP_HEADINGS[step] }}
       </h1>
       <p v-if="step !== 'published' && !ownedByOtherAccount" class="hint draft-hint">
-        Your draft stays in this tab while you use VerschenkMap, including while you sign in.
-        Reloading or closing the tab discards it.
+        Reloading or closing this tab discards your draft.
       </p>
+      <PostingSteps v-if="!ownedByOtherAccount" :step="step" />
 
       <section v-if="ownedByOtherAccount" class="panel other-account">
         <p v-if="currentUser" class="other-account-text">
@@ -132,38 +141,68 @@ function chooseApproach(next: PhotoApproach) {
         @retry="retryPublish"
         @stop-trying="stopTrying"
       />
-      <section v-else-if="step === 'published'" class="panel published">
-        <p class="published-text">
-          <CircleCheckIcon :size="22" aria-hidden="true" />
-          Your items are published.
+      <section v-else-if="step === 'published'" class="panel list-message">
+        <span class="list-message-icon published-icon">
+          <CheckIcon :size="28" :stroke-width="3" aria-hidden="true" />
+        </span>
+        <p>
+          <strong class="published-text">Your items are on the map.</strong>
+          People nearby can now find them.
         </p>
-        <p class="hint">People nearby can now find them on the Explore map.</p>
-        <button class="button button-primary" type="button" @click="step = 'choose'">
-          Post more items
-        </button>
+        <div class="published-actions">
+          <button class="button button-primary" type="button" @click="step = 'choose'">
+            <SquarePlusIcon :size="18" aria-hidden="true" />
+            Post more items
+          </button>
+          <RouterLink class="button" :to="{ name: 'profile' }">Go to My postings</RouterLink>
+        </div>
       </section>
     </div>
   </DashboardLayout>
 </template>
 
 <style scoped>
+.posting {
+  max-width: 60rem;
+}
+
 .draft-hint {
   margin-bottom: 1.25rem;
 }
 
-.other-account,
-.published {
+.other-account {
   display: grid;
   gap: 0.75rem;
   justify-items: start;
 }
 
-.other-account-text,
-.published-text {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
+.other-account-text {
   margin: 0;
   font-weight: 600;
+}
+
+.published-text {
+  display: block;
+  font-size: 1.25rem;
+}
+
+.published-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .published-icon {
+    animation: published 320ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+@keyframes published {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
 }
 </style>

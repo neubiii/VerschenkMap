@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
+import { PackageIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import OwnPostingCard from './OwnPostingCard.vue'
-import { fetchOwnPostings, type OwnPosting } from './ownPostings'
+import { displayStatus, fetchOwnPostings, type OwnPosting } from './ownPostings'
 
 // `userId` is the account the postings belong to; their cards send every change as that account.
 type PostingsState =
-  { status: 'loading' | 'failed' } | { status: 'loaded'; userId: string; postings: OwnPosting[] }
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'loaded'; userId: string; postings: OwnPosting[] }
 
 const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
@@ -25,8 +27,26 @@ const statusMessage = computed(() => {
     return current.status === 'loading' ? 'Loading your postings…' : ''
   const count = current.postings.length
   if (count === 0) return 'You haven’t published any postings yet.'
-  return `${count} ${count === 1 ? 'posting' : 'postings'}, newest first.`
+  return `${count} ${count === 1 ? 'posting' : 'postings'}.`
 })
+
+// One list, active postings first, so a card that moves to Taken keeps its state and any open form.
+const grouped = computed(() => {
+  const postings = state.value.status === 'loaded' ? state.value.postings : []
+  const isActive = ({ items }: OwnPosting) => items.some((item) => item.status === 'available')
+  const active = postings.filter(isActive)
+  return {
+    postings: [...active, ...postings.filter((posting) => !isActive(posting))],
+    activeCount: active.length,
+  }
+})
+
+const reportedCount = computed(
+  () =>
+    grouped.value.postings
+      .flatMap(({ items }) => items)
+      .filter((item) => displayStatus(item) === 'reported').length,
+)
 
 // Resets to loading first, so one account's postings are never shown while another's load.
 // Returns whether the postings loaded, or undefined if a newer read or account replaced this one.
@@ -111,32 +131,43 @@ onBeforeUnmount(() => {
     <h2 id="my-postings-heading" ref="heading" class="my-postings-title" tabindex="-1">
       My postings
     </h2>
-    <div>
+    <div class="postings-status">
       <p class="hint" role="status">{{ statusMessage }}</p>
-      <p class="notice" role="status">{{ notice }}</p>
+      <p v-if="reportedCount" class="hint">
+        {{ reportedCount }} {{ reportedCount === 1 ? 'item was' : 'items were' }} reported
+        collected. Check whether {{ reportedCount === 1 ? 'it’s' : 'they’re' }} gone.
+      </p>
+      <p :class="{ notice }" role="status">{{ notice }}</p>
     </div>
 
-    <div v-if="state.status === 'failed'" class="postings-error">
+    <div v-if="state.status === 'loading'" class="postings" aria-hidden="true">
+      <div v-for="n in 2" :key="n" class="skeleton"></div>
+    </div>
+
+    <div v-else-if="state.status === 'failed'" class="panel list-message">
       <p class="field-error" role="alert">
         Your postings couldn’t be loaded. Check your connection and try again.
       </p>
-      <button class="button" type="button" @click="retry">
+      <button class="button button-secondary" type="button" @click="retry">
         <RotateCwIcon :size="18" aria-hidden="true" />
         Try again
       </button>
     </div>
 
-    <RouterLink
-      v-else-if="state.status === 'loaded' && state.postings.length === 0"
-      class="button button-primary"
-      :to="{ name: 'post' }"
-    >
-      <SquarePlusIcon :size="18" aria-hidden="true" />
-      Post free items
-    </RouterLink>
+    <div v-else-if="state.postings.length === 0" class="panel list-message">
+      <span class="list-message-icon"><PackageIcon :size="24" aria-hidden="true" /></span>
+      <p>Items you give away appear here, where you can edit them and mark them as taken.</p>
+      <RouterLink class="button button-primary" :to="{ name: 'post' }">
+        <SquarePlusIcon :size="18" aria-hidden="true" />
+        Post free items
+      </RouterLink>
+    </div>
 
-    <ol v-else-if="state.status === 'loaded'" class="postings">
-      <li v-for="posting in state.postings" :key="posting.id">
+    <div v-else class="postings">
+      <div v-for="(posting, index) in grouped.postings" :key="posting.id">
+        <h3 v-if="index === 0 || index === grouped.activeCount" class="group-title">
+          {{ index < grouped.activeCount ? 'Active' : 'Taken' }}
+        </h3>
         <OwnPostingCard
           :user-id="state.userId"
           :posting="posting"
@@ -144,21 +175,18 @@ onBeforeUnmount(() => {
           @withdrawn="removePosting(posting.id, $event)"
           @unconfirmed="reconcile"
         />
-      </li>
-    </ol>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .my-postings {
-  display: grid;
-  gap: 0.75rem;
-  justify-items: start;
   margin-top: 2rem;
 }
 
 .my-postings-title {
-  margin: 0;
+  margin: 0 0 0.25rem;
   font-size: 1.25rem;
   line-height: 1.3;
 }
@@ -168,33 +196,30 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-.notice {
-  margin: 0;
-  font-weight: 600;
+.postings-status {
+  margin-bottom: 1.25rem;
 }
 
-.postings-error {
-  display: grid;
-  gap: 0.5rem;
-  justify-items: start;
+.postings-status p {
+  margin: 0;
 }
 
-.postings-error .field-error {
-  margin: 0;
+.postings-status .notice {
+  margin-top: 0.75rem;
 }
 
 .postings {
   display: grid;
-  gap: 1rem;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: 1.25rem;
 }
 
-@media (width < 48rem) {
-  .my-postings {
-    margin-top: 1.5rem;
-  }
+.group-title {
+  margin: 0 0 0.625rem;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.postings > :not(:first-child) > .group-title {
+  margin-top: 0.75rem;
 }
 </style>

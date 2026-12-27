@@ -12,7 +12,7 @@ import {
 } from 'vue'
 import { storeToRefs } from 'pinia'
 import * as L from 'leaflet'
-import { PackageIcon } from '@lucide/vue'
+import { PackageIcon, RotateCwIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
 import { useAuthStore } from '@/features/auth/authStore'
@@ -729,6 +729,7 @@ onBeforeUnmount(() => {
             type="button"
             @click="retryListings"
           >
+            <RotateCwIcon :size="18" aria-hidden="true" />
             Try again
           </button>
         </div>
@@ -741,10 +742,11 @@ onBeforeUnmount(() => {
 .discovery {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
+  border-radius: var(--radius-control);
 }
 
 .map-area {
@@ -767,7 +769,7 @@ onBeforeUnmount(() => {
   inset: 0;
   pointer-events: none;
   content: '';
-  border: 3px solid var(--color-ink);
+  border: 3px solid var(--color-focus);
 }
 
 /* CSS overrides the SVG attributes Leaflet sets, so these layers can use the colour tokens. */
@@ -803,22 +805,35 @@ onBeforeUnmount(() => {
   place-items: center;
   width: 100%;
   height: 100%;
-  color: var(--color-accent);
-  background: var(--color-black);
-  border: 2px solid var(--color-surface);
+  color: var(--color-black);
+  background: var(--color-accent);
+  border: 2px solid var(--color-black);
   border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
   transition:
-    color var(--transition),
-    background-color var(--transition),
-    border-color var(--transition);
+    box-shadow var(--transition),
+    transform var(--transition);
 }
 
 .discovery-map :deep(.listing-icon:hover .listing-marker),
 .discovery-map :deep(.listing-active .listing-marker) {
-  color: var(--color-black);
-  background: var(--color-accent);
-  border-color: var(--color-black);
+  transform: scale(1.15);
+}
+
+.discovery-map :deep(.listing-active .listing-marker) {
+  box-shadow:
+    0 0 0 2px var(--color-black),
+    0 2px 8px rgb(0 0 0 / 0.45);
+}
+
+.discovery-map :deep(.listing-icon:focus-visible) {
+  outline: none;
+}
+
+.discovery-map :deep(.listing-icon:focus-visible .listing-marker) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--color-surface);
 }
 
 .discovery-map :deep(.listing-marker > svg) {
@@ -849,7 +864,7 @@ onBeforeUnmount(() => {
   white-space: normal;
   background: none;
   border: 0;
-  border-radius: var(--radius-container);
+  border-radius: var(--radius-panel);
   box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.28);
 }
 

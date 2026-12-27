@@ -86,7 +86,7 @@ function send() {
   gap: 0.375rem;
   padding: 0.875rem;
   background: var(--color-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
 }
 
 .question {

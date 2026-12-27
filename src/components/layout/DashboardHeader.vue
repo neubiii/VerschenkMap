@@ -30,8 +30,8 @@ const search = defineModel<string>('search', { required: true })
   gap: 1.5rem;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem calc(1rem + env(safe-area-inset-right)) 0.75rem 1rem;
-  background: var(--color-accent-soft);
+  padding: 0.5rem calc(0.5rem + env(safe-area-inset-right)) 0.5rem 0.5rem;
+  background: var(--color-accent-light);
   border-bottom: 1px solid var(--color-line);
 }
 
@@ -44,7 +44,7 @@ const search = defineModel<string>('search', { required: true })
 .search-icon {
   position: absolute;
   top: 50%;
-  left: 1rem;
+  left: 0.75rem;
   color: var(--color-muted);
   pointer-events: none;
   transform: translateY(-50%);
@@ -53,12 +53,12 @@ const search = defineModel<string>('search', { required: true })
 .search-input {
   width: 100%;
   min-height: 2.75rem;
-  padding: 0.5rem 1rem 0.5rem 2.75rem;
+  padding: 0.5rem 0.75rem 0.5rem 2.5rem;
   font: inherit;
   color: var(--color-ink);
   background: var(--color-surface);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-field-line);
+  border-radius: var(--radius-control);
 }
 
 .search-input::placeholder {
@@ -67,7 +67,7 @@ const search = defineModel<string>('search', { required: true })
 }
 
 .search-input:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 

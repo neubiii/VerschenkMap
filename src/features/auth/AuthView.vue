@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { BookmarkIcon, HeartIcon, MailIcon, MapPinIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { supabase } from '@/supabase'
 import { authErrorMessage, PASSWORD_MIN_LENGTH, signIn, signUp } from './auth'
@@ -10,6 +11,12 @@ import { useAuthStore } from './authStore'
 const props = defineProps<{
   mode: 'sign-in' | 'sign-up'
 }>()
+
+const BENEFITS = [
+  { icon: MapPinIcon, text: 'Put your free items on the map' },
+  { icon: BookmarkIcon, text: 'Save postings for later' },
+  { icon: HeartIcon, text: 'Report what you collected and say thanks' },
+]
 
 const route = useRoute()
 const router = useRouter()
@@ -136,7 +143,8 @@ async function submit() {
         project.
       </p>
 
-      <section v-else-if="confirmationSentTo" class="panel">
+      <section v-else-if="confirmationSentTo" class="panel list-message">
+        <span class="list-message-icon"><MailIcon :size="24" aria-hidden="true" /></span>
         <p class="confirmation">
           We sent a confirmation link to <strong>{{ confirmationSentTo }}</strong
           >. Open it to activate your account and sign in.
@@ -144,13 +152,8 @@ async function submit() {
         <p class="hint">No email after a few minutes? Check your spam folder.</p>
       </section>
 
-      <template v-else>
-        <p class="intro">
-          {{ isSignUp ? 'Create an account' : 'Sign in' }} to publish postings and see your profile.
-          You can explore the map and draft a posting without an account.
-        </p>
-
-        <form class="panel auth-form" novalidate @submit.prevent="submit">
+      <div v-else class="auth-card">
+        <form class="auth-form" novalidate @submit.prevent="submit">
           <label class="field-label" for="auth-email">Email</label>
           <input
             id="auth-email"
@@ -189,7 +192,20 @@ async function submit() {
             <template v-else>{{ busy ? 'Signing in…' : 'Sign in' }}</template>
           </button>
         </form>
-      </template>
+
+        <section class="benefits" aria-labelledby="benefits-heading">
+          <h2 id="benefits-heading" class="benefits-title">With an account you can</h2>
+          <ul>
+            <li v-for="benefit in BENEFITS" :key="benefit.text">
+              <span class="benefit-icon">
+                <component :is="benefit.icon" :size="18" aria-hidden="true" />
+              </span>
+              {{ benefit.text }}
+            </li>
+          </ul>
+          <p class="without">Exploring the map and drafting a posting work without one.</p>
+        </section>
+      </div>
 
       <p v-if="supabase" class="switch">
         <template v-if="confirmationSentTo">
@@ -211,20 +227,28 @@ async function submit() {
 
 <style scoped>
 .auth {
-  max-width: 28rem;
+  max-width: 52rem;
 }
 
-.intro,
-.confirmation {
-  margin: 0 0 1rem;
+.auth-card {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
 }
 
-.confirmation {
-  overflow-wrap: anywhere;
+@media (width >= 60rem) {
+  .auth-card {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
 }
 
 .auth-form {
   display: grid;
+  align-content: center;
+  padding: 1.5rem;
 }
 
 .auth-form .field-label:first-child {
@@ -236,14 +260,72 @@ async function submit() {
 }
 
 .submit {
-  margin-top: 1rem;
+  margin-top: 1.25rem;
 }
 
-.submit[aria-disabled='true'] {
-  cursor: progress;
+.benefits {
+  padding: 1.5rem;
+  background: var(--color-accent);
+  border-radius: var(--radius-tile);
+}
+
+.benefits-title {
+  margin: 0;
+  font-size: 1.625rem;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.benefits ul {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.benefits li {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.benefit-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--color-accent);
+  background: var(--color-black);
+  border-radius: 50%;
+}
+
+.without {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.confirmation {
+  overflow-wrap: anywhere;
 }
 
 .switch {
   margin: 1rem 0 0;
+}
+
+.switch a {
+  font-weight: 600;
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+@media (width < 48rem) {
+  .auth-form,
+  .benefits {
+    padding: 1rem;
+  }
 }
 </style>

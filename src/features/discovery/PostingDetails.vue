@@ -15,7 +15,7 @@ import {
 import CollectItem from './CollectItem.vue'
 import { reportMessage, type PendingReport, type ReportItem } from './collectionReport'
 import type { ListingItem, Posting } from './listing'
-import { itemCountText, itemNames, postingAge, postingColor } from './postingText'
+import { itemCountText, itemNames, postingAge } from './postingText'
 
 const props = defineProps<{
   posting: Posting
@@ -97,6 +97,8 @@ async function follow(reported: ListingItem, { sendThanks, outcome }: PendingRep
   reports.set(reported.id, { status, sendThanks })
   reportNotice.value = reportMessage(answer, reported, sendThanks)
   await nextTick()
+  // On small screens the notice is above the visible part.
+  reportStatus.value?.scrollIntoView({ block: 'nearest' })
   // The focused button went away with its item or confirmation.
   if (document.activeElement === document.body) reportStatus.value?.focus()
 }
@@ -120,7 +122,7 @@ for (const listed of props.posting.items) {
 </script>
 
 <template>
-  <div class="details" :style="{ '--card-color': postingColor(posting) }">
+  <div class="details">
     <header class="header">
       <div>
         <h2 class="title">{{ itemCountText(posting) }}</h2>
@@ -136,37 +138,11 @@ for (const listed of props.posting.items) {
     </header>
 
     <div class="body">
-      <p ref="reportStatus" :class="{ 'report-status': reportNotice }" role="status" tabindex="-1">
+      <p ref="reportStatus" :class="{ notice: reportNotice }" role="status" tabindex="-1">
         {{ reportNotice }}
       </p>
 
       <section class="item" aria-label="Items">
-        <div v-if="posting.items.length > 1" class="pager">
-          <button
-            class="icon-button pager-button"
-            type="button"
-            aria-label="Previous item"
-            :aria-disabled="index === 0 || undefined"
-            @click="show(-1)"
-          >
-            <ChevronLeftIcon :size="20" aria-hidden="true" />
-          </button>
-          <p class="position" role="status">
-            <span class="visually-hidden">Item </span>{{ index + 1
-            }}<span aria-hidden="true">/</span><span class="visually-hidden"> of </span
-            >{{ posting.items.length }}<span class="visually-hidden">: {{ item.title }}</span>
-          </p>
-          <button
-            class="icon-button pager-button"
-            type="button"
-            aria-label="Next item"
-            :aria-disabled="index === posting.items.length - 1 || undefined"
-            @click="show(1)"
-          >
-            <ChevronRightIcon :size="20" aria-hidden="true" />
-          </button>
-        </div>
-
         <figure class="photo">
           <img
             v-if="photo"
@@ -195,6 +171,32 @@ for (const listed of props.posting.items) {
             @send="send"
             @cancel="cancelReport"
           />
+        </div>
+
+        <div v-if="posting.items.length > 1" class="pager">
+          <button
+            class="icon-button pager-button"
+            type="button"
+            aria-label="Previous item"
+            :aria-disabled="index === 0 || undefined"
+            @click="show(-1)"
+          >
+            <ChevronLeftIcon :size="20" aria-hidden="true" />
+          </button>
+          <p class="position" role="status">
+            <span class="visually-hidden">Item </span>{{ index + 1
+            }}<span aria-hidden="true">/</span><span class="visually-hidden"> of </span
+            >{{ posting.items.length }}<span class="visually-hidden">: {{ item.title }}</span>
+          </p>
+          <button
+            class="icon-button pager-button"
+            type="button"
+            aria-label="Next item"
+            :aria-disabled="index === posting.items.length - 1 || undefined"
+            @click="show(1)"
+          >
+            <ChevronRightIcon :size="20" aria-hidden="true" />
+          </button>
         </div>
       </section>
 
@@ -247,7 +249,7 @@ for (const listed of props.posting.items) {
   align-items: flex-start;
   justify-content: space-between;
   padding: 1.25rem 1.25rem 1.25rem 1.5rem;
-  background: var(--card-color);
+  background: var(--color-accent-light);
 }
 
 .title {
@@ -284,37 +286,22 @@ for (const listed of props.posting.items) {
   outline: none;
 }
 
-.body > .report-status {
+.body > .notice {
   margin-bottom: 1.25rem;
-  padding: 0.75rem 1rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  background: var(--color-accent-soft);
-  border-radius: var(--radius-control);
 }
 
-/* The pager is above the text, so its buttons stay in place whatever the item's length. */
 .item {
   display: grid;
-  grid-template-rows: auto 1fr;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas:
-    'photo pager'
-    'photo text';
-  column-gap: 1.75rem;
-}
-
-.item:not(:has(> .pager)) {
-  grid-template-rows: auto;
-  grid-template-areas: 'photo text';
+  gap: 1.25rem 1.75rem;
 }
 
 .pager {
   display: flex;
-  grid-area: pager;
+  grid-column: 1 / -1;
   gap: 0.75rem;
   align-items: center;
-  margin-bottom: 1rem;
+  justify-content: center;
 }
 
 .pager-button {
@@ -334,7 +321,6 @@ for (const listed of props.posting.items) {
 }
 
 .photo {
-  grid-area: photo;
   align-self: start;
   margin: 0;
 }
@@ -346,7 +332,7 @@ for (const listed of props.posting.items) {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 3;
-  background: color-mix(in srgb, var(--card-color) 45%, white);
+  background: var(--color-accent-soft);
   border-radius: var(--radius-panel);
 }
 
@@ -370,7 +356,6 @@ for (const listed of props.posting.items) {
 
 .text {
   display: grid;
-  grid-area: text;
   gap: 0.75rem;
   align-content: start;
 }
@@ -457,23 +442,9 @@ for (const listed of props.posting.items) {
     padding: 1rem 1.25rem 1.25rem;
   }
 
-  .item,
-  .item:not(:has(> .pager)) {
-    grid-template-rows: none;
+  .item {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: none;
     row-gap: 1rem;
-  }
-
-  .pager,
-  .photo,
-  .text {
-    grid-area: auto;
-  }
-
-  .pager {
-    justify-content: space-between;
-    margin: 0;
   }
 
   .photo img,
@@ -494,6 +465,30 @@ for (const listed of props.posting.items) {
     gap: 0.375rem;
     padding-inline: 0.5rem;
     font-size: 0.875rem;
+  }
+}
+
+/* Phones in landscape: leaves the height to the scrolling part. */
+@media (height < 30rem) {
+  .header {
+    padding-block: 0.5rem;
+  }
+
+  .title {
+    font-size: 1.25rem;
+  }
+
+  .lead {
+    margin: 0;
+  }
+
+  .body {
+    padding-block: 1rem;
+  }
+
+  .actions {
+    padding-top: 0.5rem;
+    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
   }
 }
 </style>

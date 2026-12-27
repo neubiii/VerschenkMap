@@ -64,7 +64,7 @@ const suggestions = computed(() => (current.value.status === 'done' ? current.va
 const helpText = computed(() => {
   if (props.hasMap) {
     return isGeocodingAvailable
-      ? 'Type to see suggestions and choose one to place the pin. You can also correct the text or add directions, such as “next to the garage”: editing it never moves the pin.'
+      ? 'Choose a suggestion to place the pin. You can then edit the text or add directions, such as “next to the garage”, without moving it.'
       : 'Street, house number, postal code and city, or other directions. It doesn’t move the pin, so choose the spot on the map as well.'
   }
   return isGeocodingAvailable
@@ -292,7 +292,7 @@ defineExpose({ focus: () => input.value?.focus() })
   list-style: none;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
 }
 
 .suggestion {
@@ -314,7 +314,7 @@ defineExpose({ focus: () => input.value?.focus() })
 
 /* Not colour alone: the highlighted option also gets an outline. */
 .suggestion[aria-selected='true'] {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -330,5 +330,9 @@ defineExpose({ focus: () => input.value?.focus() })
 .attribution {
   margin-top: 0.25rem;
   font-size: 0.8125rem;
+}
+
+.attribution a {
+  color: inherit;
 }
 </style>

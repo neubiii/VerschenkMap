@@ -19,6 +19,12 @@ export type OwnPostingItem = {
   report?: CollectionReport
 }
 
+// A taken item keeps its report, so "taken" wins.
+export function displayStatus(item: OwnPostingItem) {
+  if (item.status === 'taken') return 'taken'
+  return item.report ? 'reported' : 'available'
+}
+
 export type OwnPosting = {
   id: string
   pickupAddress?: string

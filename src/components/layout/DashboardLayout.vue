@@ -26,7 +26,7 @@ defineSlots<{
 <style scoped>
 .dashboard {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-columns: 13rem minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     'sidebar header'
@@ -42,9 +42,12 @@ defineSlots<{
   grid-area: header;
 }
 
+/* Positioned, so visually hidden text scrolls with it instead of lengthening the page. */
 .dashboard-main {
+  position: relative;
   grid-area: main;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   overflow-y: auto;
   background: var(--color-canvas);
 }

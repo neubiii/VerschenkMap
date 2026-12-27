@@ -247,8 +247,6 @@ onMounted(() => {
 <style scoped>
 .details-form {
   display: grid;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--color-line);
 }
 
 .details-form > :deep(.field-label:first-child) {
@@ -262,7 +260,7 @@ onMounted(() => {
   margin-top: 0.75rem;
   padding: 0.75rem;
   background: var(--color-subtle);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
 }
 
 .location-note p {
@@ -297,9 +295,5 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.75rem;
-}
-
-.button[aria-disabled='true'] {
-  cursor: progress;
 }
 </style>

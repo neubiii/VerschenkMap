@@ -32,6 +32,6 @@ watch(
   max-height: 18rem;
   object-fit: contain;
   background: var(--color-subtle);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
 }
 </style>

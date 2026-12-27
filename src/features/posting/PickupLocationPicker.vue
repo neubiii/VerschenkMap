@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import * as L from 'leaflet'
-import { ArrowLeftIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
+import { ArrowLeftIcon, ArrowRightIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
 import { findAddress, isGeocodingAvailable, type AddressMatch } from './geocoding'
@@ -244,51 +244,55 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="pickup">
-    <section class="panel" aria-labelledby="pickup-heading">
-      <h2 id="pickup-heading" class="panel-title">Where can the items be picked up?</h2>
+    <section class="panel pickup-panel" aria-labelledby="pickup-heading">
+      <div>
+        <h2 id="pickup-heading" class="panel-title">Where can the items be picked up?</h2>
 
-      <PickupAddressField
-        v-model="address"
-        has-map
-        :status="addressStatus"
-        :near="suggestionBias"
-        @edit="onAddressEdit"
-        @choose="chooseSuggestion"
-      />
+        <PickupAddressField
+          v-model="address"
+          has-map
+          :status="addressStatus"
+          :near="suggestionBias"
+          @edit="onAddressEdit"
+          @choose="chooseSuggestion"
+        />
 
-      <p id="pickup-help" class="hint map-help">
-        On the map, tap or click the exact pickup spot. With a keyboard, move the map with the arrow
-        keys and zoom with + and −; a crosshair marks the centre, where you can place the pin.
-      </p>
-      <div class="locate">
-        <button class="button" type="button" @click="showCurrentLocation">
-          <LocateFixedIcon :size="18" aria-hidden="true" />
-          Move map to my location
+        <p id="pickup-help" class="hint map-help">
+          Tap the exact pickup spot on the map. With a keyboard, move the map with the arrow keys,
+          zoom with + and −, then place the pin at the centre.
+        </p>
+        <div class="locate">
+          <button class="button" type="button" @click="showCurrentLocation">
+            <LocateFixedIcon :size="18" aria-hidden="true" />
+            Move map to my location
+          </button>
+          <p class="hint" role="status">{{ locateStatus }}</p>
+        </div>
+      </div>
+
+      <div>
+        <div class="picker">
+          <div
+            ref="container"
+            class="picker-map"
+            role="region"
+            aria-label="Map for choosing the pickup location"
+            aria-describedby="pickup-help"
+          ></div>
+          <CrosshairIcon class="crosshair" :size="28" aria-hidden="true" />
+        </div>
+        <button class="button set-centre" type="button" @click="setLocationAtCentre">
+          <CrosshairIcon :size="18" aria-hidden="true" />
+          Place pickup pin at map centre
         </button>
-        <p class="hint" role="status">{{ locateStatus }}</p>
-      </div>
 
-      <div class="picker">
-        <div
-          ref="container"
-          class="picker-map"
-          role="region"
-          aria-label="Map for choosing the pickup location"
-          aria-describedby="pickup-help"
-        ></div>
-        <CrosshairIcon class="crosshair" :size="28" aria-hidden="true" />
+        <p :class="['chosen', { set: location }]" role="status">
+          {{
+            location ? 'Pickup spot set: the yellow pin marks it.' : 'No pickup spot chosen yet.'
+          }}
+        </p>
+        <p v-if="!location" class="hint">The map starts in Mannheim (development default).</p>
       </div>
-      <button class="button set-centre" type="button" @click="setLocationAtCentre">
-        <CrosshairIcon :size="18" aria-hidden="true" />
-        Place pickup pin at map centre
-      </button>
-
-      <p class="chosen" role="status">
-        {{ location ? 'Pickup spot set: the yellow pin marks it.' : 'No pickup spot chosen yet.' }}
-      </p>
-      <p v-if="!location" class="hint">
-        Until you move it, the map shows Mannheim (development default).
-      </p>
     </section>
 
     <p v-if="reviewError" class="field-error" role="alert">{{ reviewError }}</p>
@@ -296,9 +300,12 @@ onBeforeUnmount(() => {
     <div class="step-actions">
       <button class="button" type="button" @click="emit('back')">
         <ArrowLeftIcon :size="18" aria-hidden="true" />
-        Back to items
+        Back<span class="visually-hidden"> to items</span>
       </button>
-      <button class="button button-primary" type="button" @click="review">Review draft</button>
+      <button class="button button-primary" type="button" @click="review">
+        Next: review
+        <ArrowRightIcon :size="18" aria-hidden="true" />
+      </button>
     </div>
   </div>
 </template>
@@ -309,8 +316,19 @@ onBeforeUnmount(() => {
   gap: 1rem;
 }
 
+.pickup-panel {
+  display: grid;
+  gap: 1rem 1.5rem;
+}
+
+@media (width >= 64rem) {
+  .pickup-panel {
+    grid-template-columns: 19rem minmax(0, 1fr);
+  }
+}
+
 .map-help {
-  margin-top: 1.25rem;
+  margin-top: 1rem;
 }
 
 .locate {
@@ -323,20 +341,19 @@ onBeforeUnmount(() => {
 
 .picker {
   position: relative;
-  margin-top: 0.75rem;
 }
 
 /* Isolated so the crosshair can sit above Leaflet's panes and controls. */
 .picker-map {
-  height: min(26rem, 55dvh);
+  height: min(30rem, 60dvh);
   isolation: isolate;
   background: var(--color-canvas);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
 }
 
 .picker-map:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -376,20 +393,15 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.step-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  justify-content: space-between;
+.chosen.set {
+  padding: 0.5rem 0.875rem;
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-control);
 }
 
 @media (width < 48rem) {
   .picker-map {
     height: min(22rem, 50dvh);
-  }
-
-  .step-actions .button {
-    flex: 1 1 100%;
   }
 }
 </style>

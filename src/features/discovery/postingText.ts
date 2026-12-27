@@ -2,13 +2,6 @@ import type { Posting } from './listing'
 
 const DAY = 86_400_000
 const ITEM_NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
-const CARD_COLORS = ['peach', 'mint', 'lilac', 'sky', 'rose', 'butter']
-
-// Derived from the id, so a posting has the same colour wherever and whenever it is shown.
-export function postingColor(posting: Posting) {
-  const sum = [...posting.id].reduce((total, char) => total + char.charCodeAt(0), 0)
-  return `var(--color-card-${CARD_COLORS[sum % CARD_COLORS.length]})`
-}
 
 // Calendar days, so a listing posted late yesterday reads "1d ago" rather than "Today". Rounded
 // because a day spanning a daylight-saving change is not exactly 24 hours.
@@ -24,7 +17,7 @@ export function postingAge(date: Date) {
   return `${days} ${days === 1 ? 'day' : 'days'} ago`
 }
 
-export function itemCountText({ items }: Posting) {
+export function itemCountText({ items }: { items: unknown[] }) {
   return `${items.length} ${items.length === 1 ? 'item' : 'items'}`
 }
 

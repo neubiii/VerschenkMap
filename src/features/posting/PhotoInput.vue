@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
-import { CameraIcon, ImagePlusIcon, XIcon } from '@lucide/vue'
+import { CameraIcon, ImageIcon, ImagePlusIcon, XIcon } from '@lucide/vue'
 import PhotoPreview from './PhotoPreview.vue'
 import { isAcceptedPhoto, PHOTO_MAX_BYTES, PHOTO_TYPES } from './postingDraft'
 
@@ -48,6 +48,9 @@ function remove() {
 <template>
   <div class="photo-input">
     <PhotoPreview v-if="photo" :file="photo" :alt="`Preview of the photo of ${photoOf}`" />
+    <label v-else class="photo-empty" :for="chooseId">
+      <ImageIcon :size="28" aria-hidden="true" />
+    </label>
 
     <div class="photo-actions">
       <!-- The inputs are visually hidden but still focusable; their labels are the visible
@@ -110,8 +113,32 @@ function remove() {
 
 /* The inputs are hidden, so their focus ring is drawn on the label that acts as their button. */
 input:focus-visible + .button {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+
+.photo-empty {
+  display: grid;
+  place-items: center;
+  height: 9rem;
+  color: var(--color-muted);
+  cursor: pointer;
+  background: var(--color-subtle);
+  border: 1px dashed var(--color-field-line);
+  border-radius: var(--radius-control);
+  transition:
+    color var(--transition),
+    background-color var(--transition);
+}
+
+.photo-empty:hover {
+  color: var(--color-ink);
+  background: var(--color-accent-soft);
+}
+
+.photo-actions .button {
+  padding-inline: 1rem;
+  font-size: 0.875rem;
 }
 
 .camera-action {

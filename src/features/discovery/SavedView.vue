@@ -248,7 +248,7 @@ onBeforeUnmount(() => {
         <li v-for="n in 3" :key="n" class="skeleton"></li>
       </ul>
 
-      <div v-else-if="state.status === 'failed'" class="panel saved-message">
+      <div v-else-if="state.status === 'failed'" class="panel list-message">
         <p class="field-error" role="alert">
           Your saved items couldn’t be loaded. Check your connection and try again.
         </p>
@@ -258,8 +258,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div v-else-if="state.entries.length === 0" class="panel saved-message">
-        <span class="saved-message-icon"><BookmarkIcon :size="24" aria-hidden="true" /></span>
+      <div v-else-if="state.entries.length === 0" class="panel list-message">
+        <span class="list-message-icon"><BookmarkIcon :size="24" aria-hidden="true" /></span>
         <p>Open a posting on the map and choose “Save posting” to keep it here.</p>
         <RouterLink class="button button-primary" :to="{ name: 'explore' }">
           <MapIcon :size="18" aria-hidden="true" />
@@ -329,11 +329,6 @@ onBeforeUnmount(() => {
 
 .saved-status .notice {
   margin-top: 0.75rem;
-  padding: 0.75rem 1rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  background: var(--color-accent-soft);
-  border-radius: var(--radius-control);
 }
 
 .saved-list {
@@ -343,46 +338,6 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.skeleton {
-  height: 15rem;
-  background: var(--color-surface);
-  border-radius: var(--radius-container);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .skeleton {
-    animation: skeleton 1s ease-in-out infinite alternate;
-  }
-}
-
-@keyframes skeleton {
-  to {
-    opacity: 0.45;
-  }
-}
-
-.saved-message {
-  display: grid;
-  gap: 1rem;
-  justify-items: center;
-  padding: 3rem 1.5rem;
-  text-align: center;
-}
-
-.saved-message p {
-  max-width: 24rem;
-  margin: 0;
-}
-
-.saved-message-icon {
-  display: grid;
-  place-items: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  background: var(--color-accent);
-  border-radius: 50%;
 }
 
 .removal-error {

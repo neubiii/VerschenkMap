@@ -59,6 +59,13 @@ onMounted(() => dialog.value?.showModal())
   }
 }
 
+/* Phones in landscape. */
+@media (height < 30rem) {
+  .dialog {
+    max-height: calc(100dvh - 1rem);
+  }
+}
+
 /* A sheet at the bottom edge, within reach of the thumb. */
 @media (width < 48rem) {
   .dialog {

@@ -54,11 +54,11 @@ watch(
   min-height: 2.75rem;
   color: inherit;
   text-decoration: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
 }
 
 .account-link:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -81,7 +81,7 @@ watch(
   place-items: center;
   width: 2.75rem;
   height: 2.75rem;
-  background: var(--color-accent);
+  background: var(--color-surface);
   border-radius: 50%;
 }
 </style>

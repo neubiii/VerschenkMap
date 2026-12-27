@@ -63,7 +63,7 @@ function countLabel() {
   display: flex;
   gap: 0.625rem;
   align-items: center;
-  padding: 0.5rem 0.75rem 0.5rem 1rem;
+  padding: 0.375rem 0.375rem 0.375rem 0.75rem;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
 }
@@ -81,13 +81,13 @@ function countLabel() {
   color: var(--color-ink);
   cursor: pointer;
   background: var(--color-surface);
-  border: 1px solid var(--color-muted);
+  border: 1px solid var(--color-field-line);
   border-radius: var(--radius-control);
 }
 
 .radius-select:focus-visible,
 .zoom-button:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -125,14 +125,19 @@ function countLabel() {
 }
 
 .zoom-button[aria-disabled='true'] {
-  color: #8c8c8c;
+  color: var(--color-disabled);
   cursor: default;
 }
 
 @media (width < 48rem) {
   .toolbar {
+    gap: 0.375rem;
     padding: 0.375rem max(0.75rem, env(safe-area-inset-right)) 0.375rem
       max(0.75rem, env(safe-area-inset-left));
+  }
+
+  .radius-select {
+    padding-inline: 0.375rem;
   }
 
   .posting-count {

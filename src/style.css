@@ -12,21 +12,22 @@
   --color-subtle: #f5f5f5;
   --color-canvas: #ededed;
   --color-line: #d9d9d9;
-  --color-accent: #ffd21f;
+  --color-accent: #ffdc5d;
+  --color-accent-light: #ffee97;
   --color-accent-soft: #fff8db;
-  --color-marker-item: #1b7a3d;
   --color-error: #b3261e;
+  --color-disabled: #8c8c8c;
+  --color-field-line: #858585;
+  --color-focus: #595959;
 
-  --color-card-peach: #ffd9bd;
-  --color-card-mint: #c3f0d8;
-  --color-card-lilac: #ddd3fb;
   --color-card-sky: #c6e4fb;
   --color-card-rose: #fbd0e2;
   --color-card-butter: #ffe88a;
 
-  --radius-control: 0.625rem;
+  --radius-control: 0.375rem;
   --radius-panel: 1rem;
   --radius-container: 1.25rem;
+  --radius-tile: 0.9375rem;
   --radius-pill: 999px;
 
   --transition: 160ms cubic-bezier(0.2, 0, 0, 1);
@@ -75,7 +76,7 @@ body {
   cursor: pointer;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   transition:
     background-color var(--transition),
     border-color var(--transition),
@@ -97,7 +98,7 @@ body {
 }
 
 .button:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -122,7 +123,7 @@ body {
   border-color: transparent;
 }
 
-/* A round button holding only an icon, with an aria-label. */
+/* A square button holding only an icon, with an aria-label. */
 .icon-button {
   display: grid;
   flex-shrink: 0;
@@ -134,7 +135,7 @@ body {
   cursor: pointer;
   background: var(--color-surface);
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-control);
   transition:
     color var(--transition),
     background-color var(--transition);
@@ -146,12 +147,12 @@ body {
 }
 
 .icon-button[aria-disabled='true'] {
-  color: #8c8c8c;
+  color: var(--color-disabled);
   cursor: default;
 }
 
 .icon-button:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -164,6 +165,7 @@ body {
 }
 
 .page-title {
+  scroll-margin-top: 1.5rem;
   margin: 0 0 0.75rem;
   font-size: 1.5rem;
   line-height: 1.25;
@@ -178,6 +180,75 @@ body {
 /* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
 .page-title:focus {
   outline: none;
+}
+
+/* The outcome of an action whose card is gone. */
+.notice {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-control);
+}
+
+/* An empty or failed list, with the next step. */
+.panel.list-message {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  padding: 3rem 1.5rem;
+  text-align: center;
+}
+
+.list-message p {
+  max-width: 24rem;
+  margin: 0;
+}
+
+.list-message-icon {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  background: var(--color-accent);
+  border-radius: 50%;
+}
+
+.skeleton {
+  height: 15rem;
+  background: var(--color-surface);
+  border-radius: var(--radius-container);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: skeleton 1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes skeleton {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* Marks an own item's status: on the map, reported collected or taken. */
+.status-mark {
+  flex-shrink: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  background: var(--color-black);
+  border: 1px solid var(--color-black);
+  border-radius: var(--radius-pill);
+}
+
+.status-mark.reported {
+  background: var(--color-accent);
+}
+
+.status-mark.taken {
+  background: var(--color-surface);
 }
 
 /* Card sections, form fields, hints and errors. */
@@ -223,7 +294,7 @@ body {
   font: inherit;
   color: var(--color-ink);
   background: var(--color-surface);
-  border: 1px solid var(--color-muted);
+  border: 1px solid var(--color-field-line);
   border-radius: var(--radius-control);
 }
 
@@ -232,7 +303,7 @@ textarea.field-input {
 }
 
 .field-input:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -279,7 +350,25 @@ textarea.field-input {
   font-weight: 600;
 }
 
+/* Back and next at the end of a posting step. */
+.step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.step-actions .button-primary {
+  padding-inline: 1.75rem;
+}
+
 @media (width < 48rem) {
+  .step-actions .button-primary {
+    flex: 1;
+    padding-inline: 1rem;
+  }
+
   .page {
     padding: calc(1rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 1.5rem
       max(1rem, env(safe-area-inset-left));

@@ -80,20 +80,24 @@ async function suggest() {
   }
   const count = outcome.items.length
   if (!count) {
-    status.value = 'No items were recognised in this photo. Add them yourself below.'
+    status.value = 'No items were recognised in this photo. Add them to the list yourself.'
     return
   }
   added.value = true
-  status.value = `Added ${count} suggested ${count === 1 ? 'item' : 'items'}. Check and edit them below.`
+  status.value = `Added ${count} suggested ${count === 1 ? 'item' : 'items'}. Check and edit them in the list.`
   emit('suggested', outcome.items, photo)
 }
 </script>
 
 <template>
   <div class="item-suggestions">
+    <h3 class="title">
+      <SparklesIcon :size="18" aria-hidden="true" />
+      Let AI suggest the items
+    </h3>
     <p class="hint">
-      AI can suggest the items in this photo for you to check and edit. To do so, the photo is sent
-      to Cloudflare for analysis; it is only saved to VerschenkMap’s photo storage if you publish.
+      You check and edit them afterwards. The photo is sent to Cloudflare for analysis; VerschenkMap
+      only stores it if you publish.
     </p>
     <p v-if="!supabase" class="hint">
       Suggestions aren’t available: this copy of VerschenkMap isn’t connected to a Supabase project.
@@ -110,17 +114,17 @@ async function suggest() {
       Suggestions work with photos up to 4 MB. Choose a smaller photo, or add the items yourself.
     </p>
     <p v-else-if="!draftIsEmpty && !added" class="hint">
-      Suggestions only fill an empty item list. To use them, remove or clear the items below.
+      Suggestions only fill an empty item list. To use them, remove or clear the items.
     </p>
     <!-- aria-disabled rather than disabled, so the button keeps focus while the request runs. -->
     <button
       v-else-if="draftIsEmpty"
-      class="button suggest"
+      class="button button-secondary"
       type="button"
       :aria-disabled="!!request"
       @click="suggest"
     >
-      <SparklesIcon :size="18" aria-hidden="true" />
+      <SparklesIcon :class="{ analysing: request }" :size="18" aria-hidden="true" />
       {{ request ? 'Suggesting items…' : 'Suggest items' }}
     </button>
     <p class="hint" role="status">{{ status }}</p>
@@ -134,9 +138,29 @@ async function suggest() {
   gap: 0.5rem;
   justify-items: start;
   margin-top: 1rem;
+  padding: 0.875rem 1rem 1rem;
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-control);
 }
 
-.suggest[aria-disabled='true'] {
-  cursor: progress;
+.title {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0;
+  font-size: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .analysing {
+    animation: analysing 700ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes analysing {
+  to {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
 }
 </style>
