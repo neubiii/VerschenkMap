@@ -52,12 +52,12 @@ const search = defineModel<string>('search', { required: true })
 
 .search-input {
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem 0.5rem 2.5rem;
+  min-height: var(--control-size);
+  padding: 0.375rem 0.75rem 0.5rem 2.5rem;
   font: inherit;
   color: var(--color-ink);
   background: var(--color-surface);
-  border: 1px solid var(--color-field-line);
+  border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
 }
 
@@ -67,8 +67,7 @@ const search = defineModel<string>('search', { required: true })
 }
 
 .search-input:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 1px;
+  outline-offset: 0;
 }
 
 /* Keeps the bar's height while the session is restored. */
@@ -77,7 +76,7 @@ const search = defineModel<string>('search', { required: true })
   flex-shrink: 0;
   align-items: center;
   max-width: 50%;
-  min-height: 2.75rem;
+  min-height: var(--control-size);
   white-space: nowrap;
 }
 

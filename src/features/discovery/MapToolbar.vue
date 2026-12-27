@@ -26,18 +26,30 @@ function countLabel() {
 
 <template>
   <div class="toolbar">
-    <label class="radius-label" for="discovery-radius">Radius</label>
-    <select id="discovery-radius" v-model="radius" class="radius-select">
-      <option v-for="option in DISCOVERY_RADIUS_OPTIONS" :key="option" :value="option">
+    <span id="radius-label" class="radius-label">Radius:</span>
+    <div
+      id="discovery-radius"
+      class="radius-options"
+      role="radiogroup"
+      aria-labelledby="radius-label"
+    >
+      <label v-for="option in DISCOVERY_RADIUS_OPTIONS" :key="option" class="radius-option">
+        <input
+          v-model="radius"
+          class="visually-hidden"
+          type="radio"
+          name="discovery-radius"
+          :value="option"
+        />
         {{ option / 1000 }} km
-      </option>
-    </select>
+      </label>
+    </div>
     <output class="posting-count" for="item-search discovery-radius">{{ countLabel() }}</output>
 
     <div class="zoom" role="group" aria-label="Map zoom">
       <!-- aria-disabled rather than disabled, so a button keeps focus when it reaches the limit. -->
       <button
-        class="zoom-button"
+        class="icon-button zoom-button"
         type="button"
         aria-label="Zoom out"
         :aria-disabled="!canZoomOut"
@@ -46,7 +58,7 @@ function countLabel() {
         <MinusIcon :size="18" aria-hidden="true" />
       </button>
       <button
-        class="zoom-button"
+        class="icon-button zoom-button"
         type="button"
         aria-label="Zoom in"
         :aria-disabled="!canZoomIn"
@@ -73,21 +85,47 @@ function countLabel() {
   font-weight: 600;
 }
 
-.radius-select {
+.radius-options {
+  display: flex;
   flex-shrink: 0;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.625rem;
-  font: inherit;
-  color: var(--color-ink);
-  cursor: pointer;
-  background: var(--color-surface);
-  border: 1px solid var(--color-field-line);
-  border-radius: var(--radius-control);
+  gap: 0.25rem;
 }
 
-.radius-select:focus-visible,
-.zoom-button:focus-visible {
-  outline: 2px solid var(--color-focus);
+.radius-option {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--color-accent-soft);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
+}
+
+/* Extends the pill's touch target to the height of the other controls. */
+.radius-option::after {
+  position: absolute;
+  inset: calc((2rem - var(--control-size)) / 2) 0;
+  content: '';
+}
+
+.radius-option:hover,
+.radius-option:has(:checked) {
+  background: var(--color-accent-light);
+}
+
+.radius-option:has(:checked) {
+  border-color: var(--color-black);
+}
+
+.radius-option:has(:focus-visible) {
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -99,6 +137,11 @@ function countLabel() {
   color: var(--color-muted);
 }
 
+.posting-count:not(:empty) {
+  padding: 0.25rem 0 0.25rem 0.625rem;
+  border-left: 1px solid var(--color-line);
+}
+
 .zoom {
   display: flex;
   flex-shrink: 0;
@@ -107,26 +150,14 @@ function countLabel() {
 }
 
 .zoom-button {
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  color: var(--color-ink);
-  cursor: pointer;
-  background: var(--color-subtle);
-  border: 0;
-  border-radius: var(--radius-control);
-  transition: background-color var(--transition);
-}
+  --hover-color: var(--color-ink);
+  --hover-background: var(--color-accent);
 
-.zoom-button:not([aria-disabled='true']):hover {
-  background: var(--color-accent);
+  background: var(--color-accent-light);
 }
 
 .zoom-button[aria-disabled='true'] {
-  color: var(--color-disabled);
-  cursor: default;
+  background: var(--color-subtle);
 }
 
 @media (width < 48rem) {
@@ -136,12 +167,39 @@ function countLabel() {
       max(0.75rem, env(safe-area-inset-left));
   }
 
-  .radius-select {
-    padding-inline: 0.375rem;
+  .radius-option {
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
   }
 
   .posting-count {
     font-size: 0.8125rem;
+  }
+
+  .posting-count:not(:empty) {
+    padding-left: 0.375rem;
+  }
+}
+
+/* The radio group keeps its name for assistive tech. */
+@media (width < 28rem) {
+  .radius-label {
+    display: none;
+  }
+}
+
+@media (width < 22rem) {
+  .radius-options {
+    gap: 0.125rem;
+  }
+
+  .radius-option {
+    padding-inline: 0.3125rem;
+  }
+
+  .posting-count:not(:empty) {
+    padding-block: 0;
+    font-size: 0.75rem;
   }
 }
 </style>

@@ -305,6 +305,9 @@ for (const listed of props.posting.items) {
 }
 
 .pager-button {
+  --hover-color: var(--color-ink);
+  --hover-background: var(--color-accent-hover);
+
   background: var(--color-accent);
 }
 

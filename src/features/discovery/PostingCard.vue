@@ -169,7 +169,7 @@ function open(event: MouseEvent) {
   height: 2.75rem;
   color: var(--color-black);
   background: var(--color-accent);
-  border: 2px solid var(--color-black);
+  border: 1px solid var(--color-black);
   border-radius: 50%;
 }
 

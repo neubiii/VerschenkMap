@@ -51,15 +51,10 @@ watch(
   gap: 0.625rem;
   align-items: center;
   min-width: 0;
-  min-height: 2.75rem;
+  min-height: var(--control-size);
   color: inherit;
   text-decoration: none;
   border-radius: var(--radius-control);
-}
-
-.account-link:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 .account-name {
@@ -79,8 +74,8 @@ watch(
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: var(--control-size);
+  height: var(--control-size);
   background: var(--color-surface);
   border-radius: 50%;
 }

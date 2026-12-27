@@ -70,7 +70,7 @@ const { currentUser } = storeToRefs(useAuthStore())
   padding-inline: 0.75rem;
   font-size: 1.25rem;
   font-weight: 800;
-  line-height: 2.75rem;
+  line-height: var(--control-size);
   letter-spacing: -0.03em;
 }
 
@@ -98,19 +98,14 @@ const { currentUser } = storeToRefs(useAuthStore())
   align-items: center;
   gap: 0.75rem;
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
+  min-height: var(--control-size);
+  padding: 0.375rem 0.75rem;
   color: inherit;
   text-decoration: none;
   border-radius: var(--radius-control);
   transition:
     color var(--transition),
     background-color var(--transition);
-}
-
-.nav-item:focus-visible {
-  outline: 2px solid var(--color-surface);
-  outline-offset: -2px;
 }
 
 .nav-item:not([aria-current='page']):hover {

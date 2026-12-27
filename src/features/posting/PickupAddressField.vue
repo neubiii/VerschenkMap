@@ -300,8 +300,8 @@ defineExpose({ focus: () => input.value?.focus() })
   flex-wrap: wrap;
   gap: 0 0.5rem;
   align-items: baseline;
-  min-height: 2.75rem;
-  padding: 0.625rem 0.75rem;
+  min-height: var(--control-size);
+  padding: 0.5rem 0.75rem;
   cursor: pointer;
   border-radius: 0.375rem;
   overflow-wrap: anywhere;
@@ -314,7 +314,7 @@ defineExpose({ focus: () => input.value?.focus() })
 
 /* Not colour alone: the highlighted option also gets an outline. */
 .suggestion[aria-selected='true'] {
-  outline: 2px solid var(--color-focus);
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 

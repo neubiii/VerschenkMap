@@ -352,11 +352,6 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-control);
 }
 
-.picker-map:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
 /* Marks where "Place pickup pin at map centre" puts the pin. Shown only while that matters, so
   the yellow pin is the only lasting marker; clicks pass through to the map. */
 .crosshair {
@@ -379,7 +374,7 @@ onBeforeUnmount(() => {
 /* Leaflet creates the pin outside this template. */
 .picker-map :deep(.pickup-pin) {
   background: var(--color-accent);
-  border: 3px solid var(--color-ink);
+  border: 1px solid var(--color-black);
   border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
 }

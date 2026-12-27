@@ -421,11 +421,9 @@ async function withdraw() {
 }
 
 .button-danger {
-  color: var(--color-error);
-}
+  --hover-background: var(--color-error);
 
-.button-danger:hover {
-  border-color: var(--color-error);
+  color: var(--color-error);
 }
 
 @media (width < 64rem) {

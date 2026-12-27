@@ -100,7 +100,7 @@ function send() {
   display: flex;
   gap: 0.5rem;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--control-size);
   cursor: pointer;
 }
 

@@ -87,11 +87,6 @@ const PICTURED = [LampIcon, ArmchairIcon, BookIcon]
   border-color: var(--color-ink);
 }
 
-.option:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
 .picture {
   display: flex;
   gap: 0.625rem;

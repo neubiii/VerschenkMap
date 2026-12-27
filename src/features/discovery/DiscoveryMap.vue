@@ -769,7 +769,7 @@ onBeforeUnmount(() => {
   inset: 0;
   pointer-events: none;
   content: '';
-  border: 3px solid var(--color-focus);
+  border: 2px solid var(--color-ink);
 }
 
 /* CSS overrides the SVG attributes Leaflet sets, so these layers can use the colour tokens. */
@@ -807,7 +807,7 @@ onBeforeUnmount(() => {
   height: 100%;
   color: var(--color-black);
   background: var(--color-accent);
-  border: 2px solid var(--color-black);
+  border: 1px solid var(--color-black);
   border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
   transition:
@@ -822,7 +822,7 @@ onBeforeUnmount(() => {
 
 .discovery-map :deep(.listing-active .listing-marker) {
   box-shadow:
-    0 0 0 2px var(--color-black),
+    0 0 0 1.5px var(--color-black),
     0 2px 8px rgb(0 0 0 / 0.45);
 }
 
@@ -831,9 +831,9 @@ onBeforeUnmount(() => {
 }
 
 .discovery-map :deep(.listing-icon:focus-visible .listing-marker) {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 3px;
-  box-shadow: 0 0 0 3px var(--color-surface);
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-surface);
 }
 
 .discovery-map :deep(.listing-marker > svg) {
@@ -880,9 +880,9 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: no-preference) {
   .discovery-map :deep(.listing-marker::after) {
     position: absolute;
-    inset: -2px;
+    inset: -1px;
     content: '';
-    border: 2px solid var(--color-black);
+    border: 1px solid var(--color-black);
     border-radius: 50%;
     opacity: 0;
     animation: listing-pulse 0.8s ease-out 2;

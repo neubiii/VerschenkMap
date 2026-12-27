@@ -113,7 +113,7 @@ function remove() {
 
 /* The inputs are hidden, so their focus ring is drawn on the label that acts as their button. */
 input:focus-visible + .button {
-  outline: 2px solid var(--color-focus);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 
