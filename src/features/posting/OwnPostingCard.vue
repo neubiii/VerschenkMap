@@ -139,7 +139,7 @@ async function withdraw() {
   >
     <div class="summary">
       <p :id="elementId('date')" class="date">Posted {{ dateFormat.format(posting.createdAt) }}</p>
-      <h4 :id="elementId('title')" class="count">{{ itemCountText(posting) }}</h4>
+      <h3 :id="elementId('title')" class="count">{{ itemCountText(posting) }}</h3>
       <div class="segments" aria-hidden="true">
         <span
           v-for="item in posting.items"

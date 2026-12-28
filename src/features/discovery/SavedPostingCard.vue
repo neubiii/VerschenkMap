@@ -37,14 +37,14 @@ const photo = computed(() => {
     >
       <template #corner>
         <button
-          class="icon-button"
+          class="icon-button compact"
           type="button"
           title="Remove from Saved items"
           :aria-label="`${removing ? 'Removing' : 'Remove'} “${postingTitle(entry.posting)}” from Saved items`"
           :aria-disabled="removing || undefined"
           @click="emit('remove')"
         >
-          <BookmarkXIcon :size="18" aria-hidden="true" />
+          <BookmarkXIcon :size="16" aria-hidden="true" />
         </button>
       </template>
     </PostingCard>

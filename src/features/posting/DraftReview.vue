@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import type { LatLngLiteral } from 'leaflet'
 import { ArrowLeftIcon, LogInIcon, PencilIcon, SendIcon } from '@lucide/vue'
 import { DISPLAY_NAME_MAX_LENGTH, fetchDisplayName } from '@/features/auth/profile'
 import { useAuthStore } from '@/features/auth/authStore'
+import TabList from '@/components/TabList.vue'
 import { supabase } from '@/supabase'
 import PhotoPreview from './PhotoPreview.vue'
 import { formatCoordinates, type DraftItem, type PhotoApproach } from './postingDraft'
@@ -42,6 +43,18 @@ const newDisplayName = ref('')
 const triedPublish = ref(false)
 let profileRequest: object | undefined
 
+type ReviewTab = 'information' | 'items' | 'photo'
+
+const tab = ref<ReviewTab>('information')
+const tabs = computed(() => [
+  { id: 'information' as const, label: 'Information' },
+  { id: 'items' as const, label: 'Items' },
+  ...(props.approach === 'group' ? [{ id: 'photo' as const, label: 'Group photo' }] : []),
+])
+const itemCount = computed(
+  () => `${props.items.length} ${props.items.length === 1 ? 'item' : 'items'}`,
+)
+
 const busy = computed(() => props.publishState.status === 'busy')
 const pending = computed(() => props.publishState.status === 'pending')
 // A pending attempt is retried with the draft as it was sent, so edits would be lost.
@@ -53,9 +66,23 @@ const needsDisplayName = computed(
 )
 const displayNameError = computed(() =>
   triedPublish.value && needsDisplayName.value && !newDisplayName.value.trim()
-    ? 'Enter the name viewers should see, or edit your choice to stay anonymous.'
+    ? 'Enter the name viewers should see, or edit your choice to remain anonymous.'
     : '',
 )
+
+// What stops publishing, repeated beside the publish button while its tab isn't open.
+const nameProblem = computed(() =>
+  props.showIdentity && currentUser.value && profile.value.status === 'failed'
+    ? 'Your display name couldn’t be loaded.'
+    : displayNameError.value,
+)
+
+async function openNameField() {
+  tab.value = 'information'
+  await nextTick()
+  const id = profile.value.status === 'failed' ? 'profile-retry' : 'display-name'
+  document.getElementById(id)?.focus()
+}
 
 async function loadProfile() {
   const request = {}
@@ -93,7 +120,7 @@ function publish() {
     emit('publish')
     return
   }
-  if (profile.value.status === 'failed') document.getElementById('profile-retry')?.focus()
+  if (profile.value.status === 'failed') void openNameField()
   if (profile.value.status !== 'loaded') return
   if (profile.value.displayName !== null) {
     emit('publish')
@@ -101,7 +128,7 @@ function publish() {
   }
   triedPublish.value = true
   if (displayNameError.value) {
-    document.getElementById('display-name')?.focus()
+    void openNameField()
     return
   }
   emit('publish', newDisplayName.value.trim())
@@ -110,18 +137,101 @@ function publish() {
 
 <template>
   <div class="review">
-    <div class="review-column">
-      <section v-if="approach === 'group'" class="panel" aria-labelledby="review-photo-heading">
-        <h2 id="review-photo-heading" class="panel-title">Group photo</h2>
-        <PhotoPreview v-if="groupPhoto" :file="groupPhoto" alt="Your photo of all items" />
-        <p v-else class="hint">No photo added.</p>
-      </section>
+    <TabList v-model="tab" :tabs="tabs" label="Review your posting" name="review" />
 
-      <section class="panel" aria-labelledby="review-items-heading">
+    <div
+      id="review-panel"
+      :key="tab"
+      class="appear"
+      role="tabpanel"
+      :aria-labelledby="`review-tab-${tab}`"
+    >
+      <div v-if="tab === 'information'" class="information">
+        <section class="panel" aria-labelledby="review-location-heading">
+          <div class="review-head">
+            <h2 id="review-location-heading" class="panel-title">Pickup location</h2>
+            <button
+              class="button"
+              type="button"
+              :aria-disabled="locked"
+              @click="locked || emit('editLocation')"
+            >
+              <PencilIcon :size="16" aria-hidden="true" />
+              Edit<span class="visually-hidden"> pickup location</span>
+            </button>
+          </div>
+          <p v-if="pickupAddress.trim()" class="review-address">{{ pickupAddress.trim() }}</p>
+          <p v-else class="review-address review-address-missing">
+            No address added. Finders will see the pickup spot as a pin on the map.
+          </p>
+          <p class="hint">
+            The pin marks the exact spot ({{ formatCoordinates(pickupLocation) }}). The address
+            isn’t checked against it.
+          </p>
+        </section>
+
+        <section class="panel" aria-labelledby="review-identity-heading">
+          <div class="review-head">
+            <h2 id="review-identity-heading" class="panel-title">Your name</h2>
+            <button
+              class="button"
+              type="button"
+              :aria-disabled="locked"
+              @click="locked || emit('editLocation')"
+            >
+              <PencilIcon :size="16" aria-hidden="true" />
+              Edit<span class="visually-hidden"> whether your name is shown</span>
+            </button>
+          </div>
+          <p class="review-identity">
+            {{
+              showIdentity
+                ? 'Shown: viewers will see your display name.'
+                : 'Anonymous: viewers won’t see who posted these items.'
+            }}
+          </p>
+
+          <template v-if="showIdentity && currentUser">
+            <p v-if="profile.status === 'loading'" class="hint">Loading your display name…</p>
+            <p v-else-if="profile.status === 'failed'" class="field-error profile-error">
+              Your display name couldn’t be loaded.
+              <button id="profile-retry" class="button" type="button" @click="loadProfile">
+                Load it again
+              </button>
+            </p>
+            <p v-else-if="profile.displayName !== null" class="review-identity">
+              Your profile’s name: <strong class="display-name">{{ profile.displayName }}</strong>
+            </p>
+            <template v-else>
+              <label class="field-label" for="display-name">Display name</label>
+              <input
+                id="display-name"
+                v-model="newDisplayName"
+                class="field-input"
+                type="text"
+                autocomplete="nickname"
+                :maxlength="DISPLAY_NAME_MAX_LENGTH"
+                :readonly="locked"
+                :aria-invalid="!!displayNameError"
+                :aria-describedby="
+                  displayNameError ? 'display-name-hint display-name-error' : 'display-name-hint'
+                "
+              />
+              <p id="display-name-hint" class="hint">
+                Saved to your profile when you publish, and shown on every posting where you choose
+                to show your name. Your email address is never shown.
+              </p>
+              <p v-if="displayNameError" id="display-name-error" class="field-error">
+                {{ displayNameError }}
+              </p>
+            </template>
+          </template>
+        </section>
+      </div>
+
+      <section v-else-if="tab === 'items'" aria-labelledby="review-items-heading">
         <div class="review-head">
-          <h2 id="review-items-heading" class="panel-title">
-            {{ items.length }} {{ items.length === 1 ? 'item' : 'items' }}
-          </h2>
+          <h2 id="review-items-heading" class="panel-title">{{ itemCount }}</h2>
           <button
             class="button"
             type="button"
@@ -132,18 +242,23 @@ function publish() {
             Edit<span class="visually-hidden"> items</span>
           </button>
         </div>
-        <ol class="review-items">
-          <li v-for="item in items" :key="item.id" class="review-item">
-            <!-- Each item's own photo; in the group approach every item is in the group photo. -->
+        <ol class="item-grid review-items">
+          <li v-for="(item, index) in items" :key="item.id" class="item-card">
+            <!-- In the group approach every item is in the group photo. -->
             <template v-if="approach === 'individual'">
               <PhotoPreview
                 v-if="item.photo"
-                class="review-item-photo"
+                class="review-photo"
                 :file="item.photo"
                 :alt="`Your photo of ${item.title.trim()}`"
               />
-              <p v-else class="review-item-photo no-photo hint">No photo</p>
+              <p v-else class="review-photo no-photo">No photo</p>
             </template>
+            <span
+              :class="['item-tag', { 'on-photo': approach === 'individual' }]"
+              aria-hidden="true"
+              >Item {{ index + 1 }}</span
+            >
             <div class="review-item-text">
               <h3 class="review-item-title">{{ item.title.trim() }}</h3>
               <p v-if="item.description.trim()" class="review-item-description">
@@ -154,35 +269,12 @@ function publish() {
           </li>
         </ol>
       </section>
-    </div>
 
-    <div class="review-column">
-      <section class="panel" aria-labelledby="review-location-heading">
+      <section v-else class="panel" aria-labelledby="review-photo-heading">
         <div class="review-head">
-          <h2 id="review-location-heading" class="panel-title">Pickup location</h2>
-          <button
-            class="button"
-            type="button"
-            :aria-disabled="locked"
-            @click="locked || emit('editLocation')"
-          >
-            <PencilIcon :size="16" aria-hidden="true" />
-            Edit<span class="visually-hidden"> pickup location</span>
-          </button>
-        </div>
-        <p v-if="pickupAddress.trim()" class="review-address">{{ pickupAddress.trim() }}</p>
-        <p v-else class="review-address review-address-missing">
-          No address added. Finders will see the pickup spot as a pin on the map.
-        </p>
-        <p class="hint">
-          The pin marks the exact spot ({{ formatCoordinates(pickupLocation) }}). The address isn’t
-          checked against it.
-        </p>
-      </section>
-
-      <section class="panel" aria-labelledby="review-identity-heading">
-        <div class="review-head">
-          <h2 id="review-identity-heading" class="panel-title">Your name</h2>
+          <h2 id="review-photo-heading" class="panel-title">
+            {{ groupPhoto ? `${itemCount} in this photo` : 'No group photo added' }}
+          </h2>
           <button
             class="button"
             type="button"
@@ -190,52 +282,16 @@ function publish() {
             @click="locked || emit('edit')"
           >
             <PencilIcon :size="16" aria-hidden="true" />
-            Edit<span class="visually-hidden"> whether your name is shown</span>
+            Edit<span class="visually-hidden"> group photo</span>
           </button>
         </div>
-        <p class="review-identity">
-          {{
-            showIdentity
-              ? 'Shown: viewers will see your display name.'
-              : 'Anonymous: viewers won’t see who posted these items.'
-          }}
-        </p>
-
-        <template v-if="showIdentity && currentUser">
-          <p v-if="profile.status === 'loading'" class="hint">Loading your display name…</p>
-          <p v-else-if="profile.status === 'failed'" class="field-error profile-error">
-            Your display name couldn’t be loaded.
-            <button id="profile-retry" class="button" type="button" @click="loadProfile">
-              Load it again
-            </button>
-          </p>
-          <p v-else-if="profile.displayName !== null" class="review-identity">
-            Your profile’s name: <strong class="display-name">{{ profile.displayName }}</strong>
-          </p>
-          <template v-else>
-            <label class="field-label" for="display-name">Display name</label>
-            <input
-              id="display-name"
-              v-model="newDisplayName"
-              class="field-input"
-              type="text"
-              autocomplete="nickname"
-              :maxlength="DISPLAY_NAME_MAX_LENGTH"
-              :readonly="locked"
-              :aria-invalid="!!displayNameError"
-              :aria-describedby="
-                displayNameError ? 'display-name-hint display-name-error' : 'display-name-hint'
-              "
-            />
-            <p id="display-name-hint" class="hint">
-              Saved to your profile when you publish, and shown on every posting where you choose to
-              show your name. Your email address is never shown.
-            </p>
-            <p v-if="displayNameError" id="display-name-error" class="field-error">
-              {{ displayNameError }}
-            </p>
-          </template>
-        </template>
+        <PhotoPreview
+          v-if="groupPhoto"
+          class="review-group-photo"
+          :file="groupPhoto"
+          alt="Your photo of all items"
+        />
+        <p v-else class="hint">You can publish without one, or add it in the Items step.</p>
       </section>
     </div>
 
@@ -276,6 +332,10 @@ function publish() {
         </button>
       </div>
 
+      <p v-if="nameProblem && tab !== 'information'" class="field-error name-problem" role="alert">
+        {{ nameProblem }}
+        <button class="button" type="button" @click="openNameField">Open Information</button>
+      </p>
       <p v-if="supabase && !currentUser" class="hint">
         Publishing needs an account. Your draft and photos stay here while you sign in or create
         one.
@@ -306,22 +366,10 @@ function publish() {
 </template>
 
 <style scoped>
-.review,
-.review-column {
+.information {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
   gap: 1rem;
-  align-content: start;
-  min-width: 0;
-}
-
-@media (width >= 64rem) {
-  .review {
-    grid-template-columns: minmax(0, 1fr) 22rem;
-  }
-
-  .publish {
-    grid-column: 1 / -1;
-  }
 }
 
 .review-head {
@@ -342,41 +390,33 @@ function publish() {
 }
 
 .review-items {
-  display: grid;
-  gap: 0.75rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.review-item {
-  display: flex;
-  gap: 0.875rem;
-  align-items: flex-start;
-}
-
-.review-item + .review-item {
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--color-line);
-}
-
-.review-item .review-item-photo {
-  flex-shrink: 0;
-  width: 6rem;
-  height: 6rem;
+.review-photo {
+  aspect-ratio: 4 / 3;
   object-fit: cover;
+  border-radius: var(--radius-tile);
 }
 
 .no-photo {
   display: grid;
   place-items: center;
   margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-muted);
   background: var(--color-subtle);
-  border-radius: var(--radius-control);
+}
+
+.review-group-photo {
+  max-height: min(32rem, 60dvh);
 }
 
 .review-item-text {
   min-width: 0;
+  padding: 0.5rem 0.375rem 0.375rem;
 }
 
 .review-item-title {
@@ -406,10 +446,6 @@ function publish() {
   margin: 0;
 }
 
-.panel-title + .photo-preview {
-  margin-top: 0.75rem;
-}
-
 .review-identity ~ .field-label {
   display: block;
   margin-top: 0.75rem;
@@ -419,7 +455,8 @@ function publish() {
   overflow-wrap: anywhere;
 }
 
-.profile-error .button {
+.profile-error .button,
+.name-problem .button {
   margin-left: 0.5rem;
   font-size: 0.875rem;
 }
@@ -427,6 +464,7 @@ function publish() {
 .publish {
   display: grid;
   gap: 0.5rem;
+  margin-top: 1rem;
 }
 
 .pending {
@@ -453,12 +491,5 @@ function publish() {
 
 .step-actions .hint {
   flex: 1 1 16rem;
-}
-
-@media (width < 48rem) {
-  .review-item .review-item-photo {
-    width: 4.5rem;
-    height: 4.5rem;
-  }
 }
 </style>

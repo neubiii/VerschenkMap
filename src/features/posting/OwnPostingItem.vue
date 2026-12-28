@@ -230,7 +230,7 @@ async function dismissReport() {
 
     <div v-else class="item-body">
       <div class="item-text">
-        <h5 ref="itemTitle" class="item-title" tabindex="-1">{{ item.title }}</h5>
+        <h4 ref="itemTitle" class="item-title" tabindex="-1">{{ item.title }}</h4>
         <p class="item-status">
           <span :class="['status-mark', status]"></span>
           {{ STATUS_LABELS[status] }}

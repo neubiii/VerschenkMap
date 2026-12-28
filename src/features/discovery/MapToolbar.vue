@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MinusIcon, PlusIcon } from '@lucide/vue'
+import ZoomControls from '@/components/map/ZoomControls.vue'
 import { DISCOVERY_RADIUS_OPTIONS, type DiscoveryRadius } from './discoveryRadius'
 
 const props = defineProps<{
@@ -46,27 +46,13 @@ function countLabel() {
     </div>
     <output class="posting-count" for="item-search discovery-radius">{{ countLabel() }}</output>
 
-    <div class="zoom" role="group" aria-label="Map zoom">
-      <!-- aria-disabled rather than disabled, so a button keeps focus when it reaches the limit. -->
-      <button
-        class="icon-button zoom-button"
-        type="button"
-        aria-label="Zoom out"
-        :aria-disabled="!canZoomOut"
-        @click="emit('zoomOut')"
-      >
-        <MinusIcon :size="18" aria-hidden="true" />
-      </button>
-      <button
-        class="icon-button zoom-button"
-        type="button"
-        aria-label="Zoom in"
-        :aria-disabled="!canZoomIn"
-        @click="emit('zoomIn')"
-      >
-        <PlusIcon :size="18" aria-hidden="true" />
-      </button>
-    </div>
+    <ZoomControls
+      class="zoom"
+      :can-zoom-in="canZoomIn"
+      :can-zoom-out="canZoomOut"
+      @zoom-in="emit('zoomIn')"
+      @zoom-out="emit('zoomOut')"
+    />
   </div>
 </template>
 
@@ -143,21 +129,7 @@ function countLabel() {
 }
 
 .zoom {
-  display: flex;
-  flex-shrink: 0;
-  gap: 0.25rem;
   margin-left: auto;
-}
-
-.zoom-button {
-  --hover-color: var(--color-ink);
-  --hover-background: var(--color-accent);
-
-  background: var(--color-accent-light);
-}
-
-.zoom-button[aria-disabled='true'] {
-  background: var(--color-subtle);
 }
 
 @media (width < 48rem) {

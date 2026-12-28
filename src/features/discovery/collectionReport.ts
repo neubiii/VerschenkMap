@@ -109,7 +109,7 @@ export function reportMessage(outcome: ReportOutcome, item: ListingItem, request
       return `Thanks for reporting ${title}. It’s no longer shown on the map.${thanks}${earlier}`
     }
     case 'own-item':
-      return `${title} is in one of your own postings. Mark it taken in My postings instead.`
+      return `${title} is in one of your own postings. Mark it taken in your profile instead.`
     case 'unavailable':
       return `${title} is no longer available, so it was removed from the map.`
     case 'rate-limited':

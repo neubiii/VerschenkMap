@@ -1,8 +1,8 @@
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { LatLngLiteral } from 'leaflet'
 import { useAuthStore } from '@/features/auth/authStore'
-import { createDraftItem, type DraftItem, type PhotoApproach } from './postingDraft'
+import { createDraftItem, hasTitle, type DraftItem, type PhotoApproach } from './postingDraft'
 import {
   discardUploads,
   publishPosting,
@@ -11,7 +11,9 @@ import {
   type PublishState,
 } from './publishing'
 
-export type PostingStep = 'choose' | 'edit' | 'location' | 'review' | 'published'
+export const DRAFT_STEPS = ['choose', 'edit', 'location', 'review'] as const
+export type DraftStep = (typeof DRAFT_STEPS)[number]
+export type PostingStep = DraftStep | 'published'
 
 // A store rather than PostingView's state, so the draft and its photos survive leaving the page,
 // such as to sign in before publishing, and a publish in progress finishes even then. Only in
@@ -27,6 +29,7 @@ export const usePostingStore = defineStore('posting', () => {
   const pickupAddress = ref('')
   const filledPickupAddress = ref('')
   const step = ref<PostingStep>('choose')
+  const furthestIndex = ref(0)
   const publishState = ref<PublishState>({ status: 'idle' })
   // The account the draft, and any publishing attempt, belongs to. A guest's draft goes to the
   // account that signs in, so drafting before signing in works; after that it never silently moves
@@ -44,6 +47,26 @@ export const usePostingStore = defineStore('posting', () => {
     { immediate: true },
   )
 
+  watch(step, (current) => {
+    const index = DRAFT_STEPS.findIndex((name) => name === current)
+    furthestIndex.value = Math.max(furthestIndex.value, index)
+  })
+
+  // The last step that can be opened directly: already reached, with every step before it valid.
+  const openUpTo = computed(() => {
+    const valid = [!!approach.value, items.value.every(hasTitle), !!pickupLocation.value]
+    const firstInvalid = valid.indexOf(false)
+    return firstInvalid === -1 ? furthestIndex.value : Math.min(furthestIndex.value, firstInvalid)
+  })
+
+  // An attempt under way, or with an unknown outcome, is tied to the draft as it was sent.
+  const locked = computed(() => ['busy', 'pending'].includes(publishState.value.status))
+
+  function openStep(target: DraftStep) {
+    if (locked.value || DRAFT_STEPS.indexOf(target) > openUpTo.value) return
+    step.value = target
+  }
+
   function resetDraft() {
     approach.value = undefined
     items.value = [createDraftItem()]
@@ -51,6 +74,7 @@ export const usePostingStore = defineStore('posting', () => {
     showIdentity.value = false
     pickupLocation.value = undefined
     pickupAddress.value = filledPickupAddress.value = ''
+    furthestIndex.value = 0
     publishState.value = { status: 'idle' }
     draftOwner.value = auth.currentUser?.id
   }
@@ -125,8 +149,11 @@ export const usePostingStore = defineStore('posting', () => {
     pickupAddress,
     filledPickupAddress,
     step,
+    openUpTo,
+    locked,
     publishState,
     draftOwner,
+    openStep,
     publish,
     retryPublish,
     stopTrying,

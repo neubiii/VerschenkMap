@@ -1,0 +1,317 @@
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useRoute } from 'vue-router'
+import { LogInIcon, SparklesIcon } from '@lucide/vue'
+import { useAuthStore } from '@/features/auth/authStore'
+import { supabase } from '@/supabase'
+import { AI_PHOTO_MAX_BYTES, suggestItems, type ItemSuggestion } from './itemSuggestions'
+import PhotoInput from './PhotoInput.vue'
+
+const photo = defineModel<File>()
+
+const props = defineProps<{
+  draftIsEmpty: boolean
+}>()
+
+const emit = defineEmits<{
+  suggested: [suggestions: ItemSuggestion[], photo: File]
+}>()
+
+const LONG_WAIT_MS = 8_000
+
+const route = useRoute()
+const { currentUser } = storeToRefs(useAuthStore())
+
+const suggestButton = useTemplateRef<HTMLButtonElement>('suggestButton')
+const cancelButton = useTemplateRef<HTMLButtonElement>('cancelButton')
+
+const request = shallowRef<AbortController>()
+const status = ref('')
+const error = ref('')
+// Suggestions for this photo filled the draft, so there is nothing left to suggest.
+const added = ref(false)
+let longWait: ReturnType<typeof setTimeout> | undefined
+
+const tooLarge = computed(() => (photo.value?.size ?? 0) > AI_PHOTO_MAX_BYTES)
+const canSuggest = computed(() => !!photo.value && !tooLarge.value && props.draftIsEmpty)
+
+const hint = computed(() => {
+  if (!supabase) {
+    return 'Not available: this copy of VerschenkMap isn’t connected to a Supabase project.'
+  }
+  if (!currentUser.value || added.value) return ''
+  if (!props.draftIsEmpty) return 'Only fills an empty item list. You’ve already added something.'
+  if (!photo.value) return 'Add a photo first.'
+  if (tooLarge.value) return 'Works with photos up to 4 MB. Choose a smaller one.'
+  return ''
+})
+
+function abortRequest() {
+  clearTimeout(longWait)
+  request.value?.abort()
+  request.value = undefined
+}
+
+watch([photo, () => currentUser.value?.id], () => {
+  abortRequest()
+  status.value = error.value = ''
+  added.value = false
+})
+
+watch(
+  () => props.draftIsEmpty,
+  (empty) => {
+    if (empty || !request.value) return
+    abortRequest()
+    status.value = 'Stopped, because you started adding items yourself.'
+  },
+)
+
+onUnmounted(abortRequest)
+
+// The cancel button goes away with the overlay.
+async function returnFocus() {
+  await nextTick()
+  if (!document.activeElement || document.activeElement === document.body) {
+    suggestButton.value?.focus()
+  }
+}
+
+function cancel() {
+  abortRequest()
+  status.value = 'Cancelled.'
+  void returnFocus()
+}
+
+async function suggest() {
+  const file = photo.value
+  const userId = currentUser.value?.id
+  if (request.value || !file || !userId || !canSuggest.value) return
+  const controller = new AbortController()
+  request.value = controller
+  error.value = ''
+  status.value = 'Identifying the items in your photo…'
+  longWait = setTimeout(() => {
+    status.value = 'Still working. This can take up to a minute…'
+  }, LONG_WAIT_MS)
+  void nextTick(() => cancelButton.value?.focus())
+
+  const outcome = await suggestItems(file, userId, controller.signal)
+  if (request.value !== controller) return
+  clearTimeout(longWait)
+  request.value = undefined
+  // Watchers may not have run yet for a change made just before the answer arrived.
+  if (photo.value !== file || currentUser.value?.id !== userId || !props.draftIsEmpty) {
+    status.value = 'Cancelled.'
+    return
+  }
+
+  if (outcome.status === 'failed') {
+    status.value = ''
+    error.value = outcome.message
+    void returnFocus()
+    return
+  }
+  const count = outcome.items.length
+  if (!count) {
+    status.value = 'No items were recognised in this photo. Add them yourself.'
+    void returnFocus()
+    return
+  }
+  added.value = true
+  status.value = `${count} ${count === 1 ? 'item' : 'items'} found and filled in. Check and edit ${count === 1 ? 'it' : 'them'} before you continue.`
+  emit('suggested', outcome.items, file)
+}
+</script>
+
+<template>
+  <div class="item-card" role="group" aria-label="Group photo">
+    <div :inert="!!request">
+      <span class="item-tag on-photo" aria-hidden="true">Group photo</span>
+      <PhotoInput v-model="photo" photo-of="all items" />
+      <div class="about">
+        <p class="hint rules">JPEG, PNG or WebP, up to 5 MB</p>
+        <p class="pitch">
+          Let AI identify the items in your photo and fill in the posting form for you.
+        </p>
+        <details class="privacy">
+          <summary>Sent to Cloudflare for analysis</summary>
+          Only when you choose “Suggest items”. VerschenkMap stores your photo only if you publish.
+        </details>
+        <p v-if="hint" id="suggest-hint" class="hint">{{ hint }}</p>
+      </div>
+    </div>
+
+    <div :class="request ? 'progress' : 'outcome'">
+      <span v-if="request" class="progress-mark" aria-hidden="true">
+        <SparklesIcon :size="26" />
+      </span>
+      <p :class="{ done: added }" role="status">{{ status }}</p>
+      <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+      <button v-if="request" ref="cancelButton" class="button" type="button" @click="cancel">
+        Cancel<span class="visually-hidden"> suggestions</span>
+      </button>
+    </div>
+
+    <div v-if="supabase && !added" class="action" :inert="!!request">
+      <RouterLink
+        v-if="!currentUser"
+        class="button button-secondary"
+        :to="{ name: 'sign-in', query: { redirect: route.path } }"
+      >
+        <LogInIcon :size="18" aria-hidden="true" />
+        Sign in to use AI
+      </RouterLink>
+      <button
+        v-else
+        ref="suggestButton"
+        class="button button-secondary"
+        type="button"
+        :aria-disabled="!canSuggest"
+        :aria-describedby="hint ? 'suggest-hint' : undefined"
+        @click="suggest"
+      >
+        <SparklesIcon :size="18" aria-hidden="true" />
+        Suggest items
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.about {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.375rem 0.375rem 0;
+}
+
+.rules {
+  font-size: 0.8125rem;
+}
+
+.pitch {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.privacy {
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+.privacy summary {
+  width: fit-content;
+  padding-block: 0.25rem;
+  cursor: pointer;
+}
+
+.outcome {
+  padding: 0 0.375rem;
+}
+
+.outcome p {
+  margin: 0.375rem 0 0;
+  font-size: 0.875rem;
+}
+
+.outcome p:empty {
+  display: none;
+}
+
+.outcome .done {
+  padding: 0.625rem 0.75rem;
+  font-weight: 600;
+  background: var(--color-accent-light);
+  border-radius: var(--radius-control);
+}
+
+.action {
+  display: grid;
+  margin-top: auto;
+  padding: 0.625rem 0.375rem 0.375rem;
+}
+
+.action .button {
+  padding-inline: 0.75rem;
+}
+
+.action [aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+/* Covers the card, so the photo and its controls can't change while it is analysed. */
+.progress {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.875rem;
+  align-content: center;
+  justify-items: center;
+  padding: 1rem;
+  overflow: hidden;
+  text-align: center;
+  background: rgb(255 255 255 / 0.95);
+  border-radius: inherit;
+}
+
+.progress p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.progress-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  background: var(--color-accent);
+  border-radius: 50%;
+}
+
+.progress-mark::after {
+  position: absolute;
+  inset: -0.375rem;
+  content: '';
+  border: 2px solid var(--color-line);
+  border-top-color: var(--color-ink);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress {
+    animation: progress-in 200ms ease-out;
+  }
+
+  .progress-mark::after {
+    animation: progress-turn 1.1s linear infinite;
+  }
+
+  .progress-mark svg {
+    animation: progress-twinkle 900ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes progress-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes progress-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes progress-twinkle {
+  to {
+    opacity: 0.6;
+    scale: 0.82;
+  }
+}
+</style>

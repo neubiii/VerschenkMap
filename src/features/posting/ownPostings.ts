@@ -36,6 +36,12 @@ export type OwnPosting = {
   items: OwnPostingItem[]
 }
 
+// `userId` is the account the postings belong to; every change is sent as that account.
+export type OwnPostingsState =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'loaded'; userId: string; postings: OwnPosting[] }
+
 export type SaveResult<T> =
   { status: 'saved'; value: T } | { status: 'failed'; message: string } | { status: 'unconfirmed' }
 

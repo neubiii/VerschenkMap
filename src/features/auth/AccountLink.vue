@@ -55,6 +55,11 @@ watch(
   color: inherit;
   text-decoration: none;
   border-radius: var(--radius-control);
+  transition: scale var(--transition);
+}
+
+.account-link:active {
+  scale: var(--press-scale);
 }
 
 .account-name {
@@ -65,9 +70,15 @@ watch(
   white-space: nowrap;
 }
 
-.account-link:hover .account-name {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
+@media (hover: hover) {
+  .account-link:hover {
+    scale: var(--hover-scale);
+  }
+
+  .account-link:hover .account-icon {
+    color: var(--color-surface);
+    background: var(--color-black);
+  }
 }
 
 .account-icon {
@@ -78,5 +89,8 @@ watch(
   height: var(--control-size);
   background: var(--color-surface);
   border-radius: 50%;
+  transition:
+    color var(--transition),
+    background-color var(--transition);
 }
 </style>

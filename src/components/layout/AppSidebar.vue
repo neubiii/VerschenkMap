@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia'
 import { BookmarkIcon, MapIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
+import LogOutButton from '@/features/auth/LogOutButton.vue'
 import { unseenSaveAccount } from '@/features/discovery/unseenSave'
 
 const { currentUser } = storeToRefs(useAuthStore())
@@ -11,7 +12,7 @@ const { currentUser } = storeToRefs(useAuthStore())
   <div class="sidebar">
     <p class="brand">VerschenkMap</p>
 
-    <nav class="sidebar-nav" aria-label="Main">
+    <nav aria-label="Main">
       <ul class="nav-list">
         <li>
           <RouterLink class="nav-item" :to="{ name: 'explore' }">
@@ -37,9 +38,6 @@ const { currentUser } = storeToRefs(useAuthStore())
             </span>
           </RouterLink>
         </li>
-      </ul>
-
-      <ul class="nav-list nav-list-end">
         <li>
           <RouterLink class="nav-item" :to="{ name: 'profile' }">
             <UserRoundIcon class="nav-icon" :size="20" aria-hidden="true" />
@@ -48,6 +46,8 @@ const { currentUser } = storeToRefs(useAuthStore())
         </li>
       </ul>
     </nav>
+
+    <LogOutButton v-if="currentUser" class="log-out" />
   </div>
 </template>
 
@@ -74,12 +74,6 @@ const { currentUser } = storeToRefs(useAuthStore())
   letter-spacing: -0.03em;
 }
 
-.sidebar-nav {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-}
-
 .nav-list {
   display: flex;
   flex-direction: column;
@@ -89,8 +83,18 @@ const { currentUser } = storeToRefs(useAuthStore())
   list-style: none;
 }
 
-.nav-list-end {
+.log-out {
   margin-top: auto;
+}
+
+/* Lined up with the navigation's icons and text. */
+.log-out :deep(.button) {
+  gap: 0.75rem;
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 0.75rem;
+  font-size: 1rem;
+  font-weight: 400;
 }
 
 .nav-item {
@@ -104,16 +108,19 @@ const { currentUser } = storeToRefs(useAuthStore())
   text-decoration: none;
   border-radius: var(--radius-control);
   transition:
-    color var(--transition),
-    background-color var(--transition);
+    background-color var(--transition),
+    scale var(--transition);
 }
 
-.nav-item:not([aria-current='page']):hover {
-  background: var(--color-subtle);
+@media (hover: hover) {
+  .nav-item:not([aria-current='page']):hover {
+    background: var(--color-accent-soft);
+    scale: var(--hover-scale);
+  }
 }
 
-.nav-item:not([aria-current='page']):active {
-  background: var(--color-canvas);
+.nav-item:active {
+  scale: var(--press-scale);
 }
 
 /* RouterLink sets aria-current on the link to the current view. */
@@ -145,31 +152,18 @@ const { currentUser } = storeToRefs(useAuthStore())
     border-right: 0;
   }
 
-  .brand {
+  /* Logging out is on Profile instead. */
+  .brand,
+  .log-out {
     display: none;
   }
 
-  .sidebar-nav {
-    flex-direction: row;
-  }
-
-  /* Grows with its number of links, so all tabs are equally wide. */
   .nav-list {
-    flex: 2;
     flex-direction: row;
-  }
-
-  .nav-list:has(> li:nth-child(3)) {
-    flex: 3;
   }
 
   .nav-list > li {
     flex: 1;
-  }
-
-  .nav-list-end {
-    flex: 1;
-    margin-top: 0;
   }
 
   .nav-item {

@@ -180,20 +180,18 @@ function open(event: MouseEvent) {
 }
 
 .view {
+  --hover-scale: none;
+  --press-scale: none;
+
   flex-shrink: 0;
   padding-inline: 1rem;
 }
 
-/* The whole card opens the details. */
+/* The whole card opens the details. Scaling the button would shrink that area to it. */
 .view::after {
   position: absolute;
   inset: 0;
   content: '';
   border-radius: var(--radius-panel);
-}
-
-/* A transform would shrink that area to the button in the middle of a press. */
-.view:active {
-  transform: none;
 }
 </style>

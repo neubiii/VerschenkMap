@@ -118,7 +118,7 @@ function send() {
 }
 
 .open {
-  justify-self: start;
+  align-self: flex-start;
   border-color: var(--color-ink);
 }
 </style>

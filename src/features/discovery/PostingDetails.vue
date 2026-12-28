@@ -128,11 +128,19 @@ for (const listed of props.posting.items) {
         <h2 class="title">{{ itemCountText(posting) }}</h2>
         <p v-if="own" class="lead">
           This is your posting.
-          <RouterLink :to="{ name: 'profile' }">Manage it in My postings</RouterLink>
+          <RouterLink :to="{ name: 'profile', query: { tab: 'posted' } }">
+            Manage it in your profile
+          </RouterLink>
         </p>
         <p v-else class="lead">Collected something? Report it, so others know it’s gone.</p>
       </div>
-      <button class="icon-button" type="button" aria-label="Close" autofocus @click="emit('close')">
+      <button
+        class="icon-button compact"
+        type="button"
+        aria-label="Close"
+        autofocus
+        @click="emit('close')"
+      >
         <XIcon :size="20" aria-hidden="true" />
       </button>
     </header>
@@ -165,6 +173,7 @@ for (const listed of props.posting.items) {
           <h3 class="item-title">{{ item.title }}</h3>
           <p v-if="item.description" class="description">{{ item.description }}</p>
           <CollectItem
+            class="collect"
             v-if="report && reports.get(item.id)?.status !== 'answered'"
             :item="item"
             :sent="sentReport"
@@ -175,7 +184,7 @@ for (const listed of props.posting.items) {
 
         <div v-if="posting.items.length > 1" class="pager">
           <button
-            class="icon-button pager-button"
+            class="icon-button compact pager-button"
             type="button"
             aria-label="Previous item"
             :aria-disabled="index === 0 || undefined"
@@ -189,7 +198,7 @@ for (const listed of props.posting.items) {
             >{{ posting.items.length }}<span class="visually-hidden">: {{ item.title }}</span>
           </p>
           <button
-            class="icon-button pager-button"
+            class="icon-button compact pager-button"
             type="button"
             aria-label="Next item"
             :aria-disabled="index === posting.items.length - 1 || undefined"
@@ -358,9 +367,19 @@ for (const listed of props.posting.items) {
 }
 
 .text {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 0.75rem;
-  align-content: start;
+}
+
+/* At the photo's bottom edge while the text above leaves room. */
+.collect {
+  margin-top: auto;
+}
+
+/* The caption's height, so the bottom edge is the photo's. */
+.photo:has(figcaption) + .text {
+  padding-bottom: calc(0.5rem + 1.5 * 0.8125rem);
 }
 
 .text-next {
@@ -448,6 +467,10 @@ for (const listed of props.posting.items) {
   .item {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 1rem;
+  }
+
+  .photo:has(figcaption) + .text {
+    padding-bottom: 0;
   }
 
   .photo img,

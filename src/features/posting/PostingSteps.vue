@@ -1,42 +1,63 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CheckIcon } from '@lucide/vue'
-import type { PostingStep } from './postingStore'
+import { DRAFT_STEPS, type DraftStep, type PostingStep } from './postingStore'
 
 const props = defineProps<{
   step: PostingStep
+  // The index of the last step that can be opened directly.
+  openUpTo: number
+  locked: boolean
 }>()
 
-const STEPS: { step: PostingStep; label: string }[] = [
-  { step: 'choose', label: 'Photos' },
-  { step: 'edit', label: 'Items' },
-  { step: 'location', label: 'Pickup' },
-  { step: 'review', label: 'Review' },
-]
+const emit = defineEmits<{
+  open: [step: DraftStep]
+}>()
 
-// Once published, every step is done.
-const currentIndex = computed(() => {
-  const index = STEPS.findIndex(({ step }) => step === props.step)
-  return index === -1 ? STEPS.length : index
+const LABELS: Record<DraftStep, string> = {
+  choose: 'Photos',
+  edit: 'Items',
+  location: 'Pickup',
+  review: 'Review',
+}
+
+const steps = computed(() => {
+  const published = props.step === 'published'
+  return DRAFT_STEPS.map((name, index) => {
+    const current = name === props.step
+    return {
+      name,
+      current,
+      done: published || (!current && index < props.openUpTo),
+      canOpen: !published && !props.locked && !current && index <= props.openUpTo,
+    }
+  })
 })
 </script>
 
 <template>
   <ol class="steps" aria-label="Steps">
     <li
-      v-for="({ step: name, label }, index) in STEPS"
+      v-for="({ name, current, done, canOpen }, index) in steps"
       :key="name"
-      :class="['step', { done: index < currentIndex, current: index === currentIndex }]"
-      :aria-current="index === currentIndex ? 'step' : undefined"
+      :class="['step', { done, current }]"
+      :aria-current="current ? 'step' : undefined"
     >
-      <span class="step-mark">
-        <CheckIcon v-if="index < currentIndex" :size="16" :stroke-width="3" aria-hidden="true" />
-        <template v-else>{{ index + 1 }}</template>
-      </span>
-      <span class="step-label">
-        {{ label }}
-        <span v-if="index < currentIndex" class="visually-hidden">(done)</span>
-      </span>
+      <component
+        :is="canOpen ? 'button' : 'span'"
+        class="step-content"
+        :type="canOpen ? 'button' : undefined"
+        @click="canOpen && emit('open', name)"
+      >
+        <span class="step-mark">
+          <CheckIcon v-if="done" :size="16" :stroke-width="3" aria-hidden="true" />
+          <template v-else>{{ index + 1 }}</template>
+        </span>
+        <span class="step-label">
+          {{ LABELS[name] }}
+          <span v-if="done" class="visually-hidden">(done)</span>
+        </span>
+      </component>
     </li>
   </ol>
 </template>
@@ -53,10 +74,41 @@ const currentIndex = computed(() => {
   position: relative;
   display: grid;
   flex: 1;
+  justify-items: center;
+  color: var(--color-muted);
+}
+
+.step-content {
+  display: grid;
   gap: 0.375rem;
   justify-items: center;
+  padding: 0 0.5rem;
+  font: inherit;
   font-size: 0.875rem;
-  color: var(--color-muted);
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  transition: scale var(--transition);
+}
+
+button.step-content {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.step-content:hover {
+    scale: var(--hover-scale);
+  }
+
+  button.step-content:hover .step-mark {
+    color: var(--color-ink);
+    background: var(--color-accent-light);
+  }
+}
+
+button.step-content:active {
+  scale: var(--press-scale);
 }
 
 /* The line from the previous step: dashed until this step is reached. */

@@ -32,6 +32,11 @@ const emit = defineEmits<{
   choose: [match: AddressMatch]
 }>()
 
+defineSlots<{
+  // Another way to fill the address, right below the field.
+  action?: () => unknown
+}>()
+
 const MIN_QUERY_LENGTH = 3
 // Suggestions wait for a pause in typing, so a word costs one request, not one per letter.
 const SUGGEST_DELAY_MS = 300
@@ -62,11 +67,7 @@ const current = computed(() => {
 const suggestions = computed(() => (current.value.status === 'done' ? current.value.matches : []))
 
 const helpText = computed(() => {
-  if (props.hasMap) {
-    return isGeocodingAvailable
-      ? 'Choose a suggestion to place the pin. You can then edit the text or add directions, such as “next to the garage”, without moving it.'
-      : 'Street, house number, postal code and city, or other directions. It doesn’t move the pin, so choose the spot on the map as well.'
-  }
+  if (props.hasMap) return ''
   return isGeocodingAvailable
     ? 'Choose a suggestion to move the pickup pin to that address. Typing alone changes only the text, never the pin.'
     : 'Editing it changes only the text: the pickup pin stays where it is.'
@@ -90,7 +91,7 @@ const comboboxAttributes = computed<InputHTMLAttributes>(() =>
 // Ends the sentences about failed or empty searches.
 const withoutSuggestion = computed(() =>
   props.hasMap
-    ? ', or tap the spot on the map.'
+    ? ', or click the spot on the map.'
     : '; without a suggestion, the pin stays where it is.',
 )
 
@@ -106,8 +107,10 @@ const statusText = computed(() => {
       if (count === 0) {
         return `No matching address found in Germany. Check the spelling${withoutSuggestion.value}`
       }
-      const choose = props.hasMap ? 'to place the pin there' : 'to move the pin there when you save'
-      return `${count} ${count === 1 ? 'suggestion' : 'suggestions'}. Choose one ${choose}, or keep typing.`
+      const choose = props.hasMap
+        ? 'to place the pin.'
+        : 'to move the pin there when you save, or keep typing.'
+      return `${count} ${count === 1 ? 'suggestion' : 'suggestions'}. Choose one ${choose}`
     }
     default:
       return props.status ?? ''
@@ -220,56 +223,64 @@ defineExpose({ focus: () => input.value?.focus() })
 <template>
   <label class="field-label" :for="`${id}-input`">Pickup address</label>
   <p :id="`${id}-help`" class="hint">
-    Optional, and everyone who sees your posting can read it. {{ helpText }}
+    {{
+      hasMap
+        ? 'Optional and shown publicly.'
+        : 'Optional, and everyone who sees your posting can read it.'
+    }}
+    {{ helpText }}
   </p>
   <!-- autocomplete off: the browser would offer the donor's saved home address, which then
     becomes public. -->
-  <input
-    :id="`${id}-input`"
-    ref="input"
-    v-model="address"
-    v-bind="comboboxAttributes"
-    class="field-input address"
-    type="text"
-    autocomplete="off"
-    :maxlength="ADDRESS_MAX_LENGTH"
-    :readonly="readonly"
-    :aria-describedby="`${id}-help ${id}-status`"
-    @input="onInput"
-    @keydown="onKeydown"
-    @blur="closeSuggestions"
-  />
-  <!-- mousedown is prevented on the whole list, gaps included, so pressing it never blurs the
-    field and closes the list before a click or tap can choose. -->
-  <ul
-    v-if="isGeocodingAvailable"
-    v-show="suggestions.length"
-    :id="`${id}-suggestions`"
-    class="suggestions"
-    role="listbox"
-    aria-label="Address suggestions"
-    @mousedown.prevent
-  >
-    <li
-      v-for="(match, index) in suggestions"
-      :id="`${id}-suggestion-${index}`"
-      :key="`${match.address}|${match.location.lat},${match.location.lng}`"
-      class="suggestion"
-      role="option"
-      :aria-selected="index === activeIndex"
-      @click="choose(match)"
+  <div :class="{ floating: hasMap }">
+    <input
+      :id="`${id}-input`"
+      ref="input"
+      v-model="address"
+      v-bind="comboboxAttributes"
+      class="field-input address"
+      type="text"
+      autocomplete="off"
+      :placeholder="hasMap ? 'Enter pickup address' : undefined"
+      :maxlength="ADDRESS_MAX_LENGTH"
+      :readonly="readonly"
+      :aria-describedby="`${id}-help ${id}-status`"
+      @input="onInput"
+      @keydown="onKeydown"
+      @blur="closeSuggestions"
+    />
+    <!-- mousedown is prevented on the whole list, gaps included, so pressing it never blurs the
+      field and closes the list before a click or tap can choose. -->
+    <ul
+      v-if="isGeocodingAvailable"
+      v-show="suggestions.length"
+      :id="`${id}-suggestions`"
+      class="suggestions"
+      role="listbox"
+      aria-label="Address suggestions"
+      @mousedown.prevent
     >
-      {{ match.address }}
-      <span v-if="match.approximate" class="suggestion-note">Approximate</span>
-    </li>
-  </ul>
+      <li
+        v-for="(match, index) in suggestions"
+        :id="`${id}-suggestion-${index}`"
+        :key="`${match.address}|${match.location.lat},${match.location.lng}`"
+        class="suggestion"
+        role="option"
+        :aria-selected="index === activeIndex"
+        @click="choose(match)"
+      >
+        {{ match.address }}
+        <span v-if="match.approximate" class="suggestion-note">Approximate</span>
+      </li>
+    </ul>
+  </div>
+  <slot name="action" />
   <p :id="`${id}-status`" class="hint address-status" role="status">{{ statusText }}</p>
   <!-- Required by Geoapify's free plan and OpenStreetMap's licence. New tab, because leaving
     the app discards a draft or an open form. -->
   <p v-if="isGeocodingAvailable" class="hint attribution">
-    Address suggestions
     <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Powered by Geoapify</a>
-    · Data ©
+    · ©
     <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
       >OpenStreetMap</a
     >
@@ -293,6 +304,18 @@ defineExpose({ focus: () => input.value?.focus() })
   background: var(--color-surface);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
+}
+
+/* Beside a map, the list covers what follows instead of pushing it down. */
+.floating {
+  position: relative;
+}
+
+.floating .suggestions {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 2;
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.16);
 }
 
 .suggestion {
@@ -327,9 +350,14 @@ defineExpose({ focus: () => input.value?.focus() })
   margin-top: 0.25rem;
 }
 
+/* Room for a line, so feedback doesn’t move what follows. */
+.floating ~ .address-status {
+  min-height: 1lh;
+}
+
 .attribution {
   margin-top: 0.25rem;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
 }
 
 .attribution a {

@@ -9,13 +9,12 @@ import PhotoApproachChoice from './PhotoApproachChoice.vue'
 import PickupLocationPicker from './PickupLocationPicker.vue'
 import PostingForm from './PostingForm.vue'
 import PostingSteps from './PostingSteps.vue'
-import type { PhotoApproach } from './postingDraft'
 import { usePostingStore, type PostingStep } from './postingStore'
 
 const STEP_HEADINGS: Record<PostingStep, string> = {
   choose: 'Post free items',
   edit: 'Describe your items',
-  location: 'Choose a pickup location',
+  location: 'Pickup location',
   review: 'Review and publish',
   published: 'Posting published',
 }
@@ -31,10 +30,12 @@ const {
   pickupAddress,
   filledPickupAddress,
   step,
+  openUpTo,
+  locked,
   publishState,
   draftOwner,
 } = storeToRefs(posting)
-const { publish, retryPublish, stopTrying, discardDraft } = posting
+const { openStep, publish, retryPublish, stopTrying, discardDraft } = posting
 
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 
@@ -64,23 +65,24 @@ watch(step, () => {
 onUnmounted(() => {
   if (step.value === 'published') step.value = 'choose'
 })
-
-function chooseApproach(next: PhotoApproach) {
-  approach.value = next
-  step.value = 'edit'
-}
 </script>
 
 <template>
   <DashboardLayout>
-    <div class="page posting">
+    <div class="page page-wide">
       <h1 ref="heading" class="page-title" tabindex="-1">
         {{ ownedByOtherAccount ? 'Draft of another account' : STEP_HEADINGS[step] }}
       </h1>
       <p v-if="step !== 'published' && !ownedByOtherAccount" class="hint draft-hint">
         Reloading or closing this tab discards your draft.
       </p>
-      <PostingSteps v-if="!ownedByOtherAccount" :step="step" />
+      <PostingSteps
+        v-if="!ownedByOtherAccount"
+        :step="step"
+        :open-up-to="openUpTo"
+        :locked="locked"
+        @open="openStep"
+      />
 
       <section v-if="ownedByOtherAccount" class="panel other-account">
         <p v-if="currentUser" class="other-account-text">
@@ -104,68 +106,64 @@ function chooseApproach(next: PhotoApproach) {
           Discard draft
         </button>
       </section>
-      <PhotoApproachChoice
-        v-else-if="step === 'choose'"
-        :current="approach"
-        @choose="chooseApproach"
-      />
-      <PostingForm
-        v-else-if="step === 'edit' && approach"
-        v-model:items="items"
-        v-model:group-photo="groupPhoto"
-        v-model:show-identity="showIdentity"
-        :approach="approach"
-        @change-approach="step = 'choose'"
-        @next="step = 'location'"
-      />
-      <PickupLocationPicker
-        v-else-if="step === 'location'"
-        v-model="pickupLocation"
-        v-model:address="pickupAddress"
-        v-model:filled-address="filledPickupAddress"
-        @back="step = 'edit'"
-        @review="step = 'review'"
-      />
-      <DraftReview
-        v-else-if="step === 'review' && approach && pickupLocation"
-        :approach="approach"
-        :items="items"
-        :group-photo="groupPhoto"
-        :pickup-location="pickupLocation"
-        :pickup-address="pickupAddress"
-        :show-identity="showIdentity"
-        :publish-state="publishState"
-        @edit="step = 'edit'"
-        @edit-location="step = 'location'"
-        @publish="publish"
-        @retry="retryPublish"
-        @stop-trying="stopTrying"
-      />
-      <section v-else-if="step === 'published'" class="panel list-message">
-        <span class="list-message-icon published-icon">
-          <CheckIcon :size="28" :stroke-width="3" aria-hidden="true" />
-        </span>
-        <p>
-          <strong class="published-text">Your items are on the map.</strong>
-          People nearby can now find them.
-        </p>
-        <div class="published-actions">
-          <button class="button button-primary" type="button" @click="step = 'choose'">
-            <SquarePlusIcon :size="18" aria-hidden="true" />
-            Post more items
-          </button>
-          <RouterLink class="button" :to="{ name: 'profile' }">Go to My postings</RouterLink>
-        </div>
-      </section>
+      <div v-else :key="step" class="appear">
+        <PhotoApproachChoice v-if="step === 'choose'" v-model="approach" @next="step = 'edit'" />
+        <PostingForm
+          v-else-if="step === 'edit' && approach"
+          v-model:items="items"
+          v-model:group-photo="groupPhoto"
+          :approach="approach"
+          @back="step = 'choose'"
+          @next="step = 'location'"
+        />
+        <PickupLocationPicker
+          v-else-if="step === 'location'"
+          v-model="pickupLocation"
+          v-model:address="pickupAddress"
+          v-model:filled-address="filledPickupAddress"
+          v-model:show-identity="showIdentity"
+          @back="step = 'edit'"
+          @review="step = 'review'"
+        />
+        <DraftReview
+          v-else-if="step === 'review' && approach && pickupLocation"
+          :approach="approach"
+          :items="items"
+          :group-photo="groupPhoto"
+          :pickup-location="pickupLocation"
+          :pickup-address="pickupAddress"
+          :show-identity="showIdentity"
+          :publish-state="publishState"
+          @edit="step = 'edit'"
+          @edit-location="step = 'location'"
+          @publish="publish"
+          @retry="retryPublish"
+          @stop-trying="stopTrying"
+        />
+        <section v-else-if="step === 'published'" class="panel list-message">
+          <span class="list-message-icon published-icon">
+            <CheckIcon :size="28" :stroke-width="3" aria-hidden="true" />
+          </span>
+          <p>
+            <strong class="published-text">Your items are on the map.</strong>
+            People nearby can now find them.
+          </p>
+          <div class="published-actions">
+            <button class="button button-primary" type="button" @click="step = 'choose'">
+              <SquarePlusIcon :size="18" aria-hidden="true" />
+              Post more items
+            </button>
+            <RouterLink class="button" :to="{ name: 'profile', query: { tab: 'posted' } }"
+              >See your posted items</RouterLink
+            >
+          </div>
+        </section>
+      </div>
     </div>
   </DashboardLayout>
 </template>
 
 <style scoped>
-.posting {
-  max-width: 60rem;
-}
-
 .draft-hint {
   margin-bottom: 1.25rem;
 }
