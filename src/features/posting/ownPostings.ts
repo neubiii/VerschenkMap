@@ -35,11 +35,14 @@ export type OwnPosting = {
   items: OwnPostingItem[]
 }
 
+// `total` also counts postings beyond the newest ones the API returns at once.
+export type OwnPostings = { postings: OwnPosting[]; total: number }
+
 // `userId` is the account the postings belong to; every change is sent as that account.
 export type OwnPostingsState =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'loaded'; userId: string; postings: OwnPosting[] }
+  | ({ status: 'loaded'; userId: string } & OwnPostings)
 
 // With the exact pickup spot, which only the editor needs.
 export type EditablePosting = OwnPosting & { pickupLocation: LatLngLiteral }
@@ -48,12 +51,10 @@ type ReportRow = {
   id: string
   send_thanks: boolean
   created_at: string
-  dismissed_at: string | null
 }
 
 type OwnPostingRow = {
   id: string
-  pickup_location: string
   pickup_address: string | null
   show_display_name: boolean
   group_photo_path: string | null
@@ -89,9 +90,8 @@ function toOwnPosting(row: OwnPostingRow): OwnPosting {
   }
 }
 
-// At most one per item; dismissed reports are kept, but no longer concern the owner.
-function activeReport(reports: ReportRow[]) {
-  const report = reports.find((candidate) => candidate.dismissed_at === null)
+// At most one per item.
+function activeReport([report]: ReportRow[]) {
   if (!report) return undefined
   return { id: report.id, sendThanks: report.send_thanks, reportedAt: new Date(report.created_at) }
 }
@@ -106,13 +106,17 @@ function toLocation(value: string): LatLngLiteral {
   return { lat: view.getFloat64(8, true), lng: view.getFloat64(0, true) }
 }
 
-function selectOwnPostings(userId: string, signal: AbortSignal) {
+const COLUMNS =
+  'id, pickup_address, show_display_name, group_photo_path, created_at, posting_items (id, title, description, photo_path, status, collection_reports (id, send_thanks, created_at))'
+
+// Dismissed reports are kept, but no longer concern the owner. The filter leaves out only them,
+// never their items.
+function selectOwnPostings(userId: string, columns: string, signal: AbortSignal) {
   return accountClient(userId)
     .from('postings')
-    .select(
-      'id, pickup_location, pickup_address, show_display_name, group_photo_path, created_at, posting_items (id, title, description, photo_path, status, collection_reports (id, send_thanks, created_at, dismissed_at))',
-    )
+    .select(columns, { count: 'exact' })
     .eq('owner_id', userId)
+    .is('posting_items.collection_reports.dismissed_at', null)
     .order('created_at', { ascending: false })
     .order('id')
     .order('sort_order', { referencedTable: 'posting_items' })
@@ -120,12 +124,13 @@ function selectOwnPostings(userId: string, signal: AbortSignal) {
     .abortSignal(signal)
 }
 
-export async function fetchOwnPostings(userId: string, signal: AbortSignal) {
-  const { data, error } = await selectOwnPostings(userId, signal)
+export async function fetchOwnPostings(userId: string, signal: AbortSignal): Promise<OwnPostings> {
+  const { data, count, error } = await selectOwnPostings(userId, COLUMNS, signal).overrideTypes<
+    OwnPostingRow[],
+    { merge: false }
+  >()
   if (error) throw error
-  // Without generated database types the client can't check the selected columns' types.
-  const rows: OwnPostingRow[] = data
-  return rows.map(toOwnPosting)
+  return { postings: data.map(toOwnPosting), total: count ?? data.length }
 }
 
 // Undefined when the account has no such posting, including an id that isn't a UUID (22P02).
@@ -134,10 +139,12 @@ export async function fetchOwnPosting(
   postingId: string,
   signal: AbortSignal,
 ): Promise<EditablePosting | undefined> {
-  const { data, error } = await selectOwnPostings(userId, signal).eq('id', postingId)
+  const { data, error } = await selectOwnPostings(userId, `pickup_location, ${COLUMNS}`, signal)
+    .eq('id', postingId)
+    .overrideTypes<(OwnPostingRow & { pickup_location: string })[], { merge: false }>()
   if (error?.code === '22P02') return undefined
   if (error) throw error
-  const [row]: OwnPostingRow[] = data
+  const [row] = data
   return row && { ...toOwnPosting(row), pickupLocation: toLocation(row.pickup_location) }
 }
 

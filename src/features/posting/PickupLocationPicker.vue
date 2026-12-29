@@ -286,8 +286,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cancelAddressLookup()
   cancelLocate()
-  if (map) removeMap(map)
+  // Cleared first, since remove() can fire moveend.
+  const removed = map
   map = undefined
+  if (removed) removeMap(removed)
   pin = undefined
 })
 </script>

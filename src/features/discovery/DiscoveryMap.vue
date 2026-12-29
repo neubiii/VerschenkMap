@@ -25,7 +25,14 @@ import {
   reportTracker,
 } from './collectionReport'
 import { DEFAULT_DISCOVERY_RADIUS, type DiscoveryRadius } from './discoveryRadius'
-import { fetchNearbyPostings, withoutItems, type ListingItem, type Posting } from './listing'
+import {
+  fetchNearbyPostings,
+  NEARBY_LIMIT,
+  withoutItems,
+  type ListingItem,
+  type NearbyPostings,
+  type Posting,
+} from './listing'
 import MapToolbar from './MapToolbar.vue'
 import PostingCard from './PostingCard.vue'
 import PostingDetails from './PostingDetails.vue'
@@ -33,7 +40,7 @@ import PostingDialog from './PostingDialog.vue'
 import { postingTitle } from './postingText'
 import SavePosting from './SavePosting.vue'
 import {
-  fetchSavedPostingIds,
+  isPostingSaved,
   removeSavedPosting,
   savePosting,
   type SaveChange,
@@ -74,7 +81,7 @@ const STATUS_MESSAGES: Record<LocationStatus, string> = {
 }
 
 type ListingsState =
-  { status: 'unconfigured' | 'loading' | 'failed' } | { status: 'loaded'; postings: Posting[] }
+  { status: 'unconfigured' | 'loading' | 'failed' } | ({ status: 'loaded' } & NearbyPostings)
 
 const LISTINGS_MESSAGES: Record<Exclude<ListingsState['status'], 'loaded'>, string> = {
   unconfigured:
@@ -117,13 +124,15 @@ const postingCount = computed(() =>
 const listingsMessage = computed(() => {
   const state = listings.value
   if (state.status !== 'loaded') return LISTINGS_MESSAGES[state.status]
-  return state.postings.length === 0 ? 'No free items in this area right now.' : ''
+  if (state.postings.length === 0) return 'No free items in this area right now.'
+  return state.limited ? `Showing the newest ${NEARBY_LIMIT} postings here. There may be more.` : ''
 })
-// Only in a loaded area with postings, where no other listings message applies. Not announced: it
+// Only in a loaded area with postings. Not announced: it
 // changes with every keystroke, while the toolbar's count already announces each change in the
 // number of matches.
 const searchFeedback = computed(() => {
-  if (listingsMessage.value || !normalizedSearch.value) return ''
+  const state = listings.value
+  if (state.status !== 'loaded' || !state.postings.length || !normalizedSearch.value) return ''
   if (matchingPostings.value.length > 0) return ''
   return `No postings match your search “${props.search.trim()}”.`
 })
@@ -132,20 +141,12 @@ const searchFeedback = computed(() => {
 let listingsRequest: AbortController | undefined
 // The changes answered when the latest read started; it may miss any answered since.
 let listingsReadAt = 0
-// Stops reads that only this view needs; saves, removals and reports always run to their end.
-const unmounted = new AbortController()
 const trackReport = reportTracker()
 // The signed-in account's postings, whose details offer no report. Until they load, or if they
 // can't, the report is offered and report_collection refuses it.
 const ownPostings = shallowRef<{ userId: string; ids: Set<string> }>()
-// The signed-in account's saved postings. Changes confirmed since the last read win over `ids`.
-type SavedIds = {
-  userId: string
-  status: 'loading' | 'unknown' | 'loaded'
-  ids: Set<string>
-  changes: Map<string, boolean>
-}
-const savedIds = shallowRef<SavedIds>()
+// Whether postings are saved, as last known, by account and posting. Checked when details open.
+const savedStates = shallowReactive(new Map<string, 'saved' | 'unsaved' | 'unknown'>())
 // Saves and removals not answered yet, by account and posting, for details reopened meanwhile.
 const pendingSaves = shallowReactive(new Map<string, SaveChange>())
 
@@ -203,7 +204,7 @@ async function sendReport(
   if (removesItem(outcome) && state.status === 'loaded') {
     const reported = new Set([item.id])
     const postings = state.postings.flatMap((posting) => withoutItems(posting, reported) ?? [])
-    listings.value = { status: 'loaded', postings }
+    listings.value = { ...state, postings }
   }
   await nextTick()
   // Open details show the outcome itself, and it is never shown to an account signed in since.
@@ -230,43 +231,23 @@ async function loadOwnPostings(userId: string | undefined) {
   } catch {}
 }
 
-async function loadSavedIds(userId: string | undefined) {
-  const signal = readSignal()
-  if (!userId) {
-    savedIds.value = undefined
-    return
-  }
-  const account: SavedIds =
-    savedAccount(userId) ??
-    shallowReactive({
-      userId,
-      status: 'loading',
-      ids: new Set<string>(),
-      changes: shallowReactive(new Map<string, boolean>()),
-    })
-  savedIds.value = account
-  try {
-    const ids = await fetchSavedPostingIds(userId, signal)
-    if (signal.aborted) return
-    account.ids = ids
-    account.status = 'loaded'
-    account.changes.clear()
-  } catch {
-    if (!signal.aborted && account.status === 'loading') account.status = 'unknown'
-  }
+function saveKey(userId: string, postingId: string) {
+  return `${userId}/${postingId}`
 }
 
-// Looked up each time: signing in again replaces the account's saved postings with a new read.
-function savedAccount(userId: string) {
-  return savedIds.value?.userId === userId ? savedIds.value : undefined
+async function checkSaved(userId: string, postingId: string) {
+  const signal = readSignal()
+  const key = saveKey(userId, postingId)
+  try {
+    const saved = await isPostingSaved(userId, postingId, signal)
+    if (!signal.aborted) savedStates.set(key, saved ? 'saved' : 'unsaved')
+  } catch {
+    if (!signal.aborted && !savedStates.has(key)) savedStates.set(key, 'unknown')
+  }
 }
 
 function saveState(userId: string, postingId: string): SaveState {
-  const account = savedAccount(userId)
-  if (!account) return 'loading'
-  const changed = account.changes.get(postingId)
-  if (changed === undefined && account.status !== 'loaded') return account.status
-  return (changed ?? account.ids.has(postingId)) ? 'saved' : 'unsaved'
+  return savedStates.get(saveKey(userId, postingId)) ?? 'loading'
 }
 
 async function sendSaveChange(
@@ -275,24 +256,18 @@ async function sendSaveChange(
   save: boolean,
 ): Promise<SaveOutcome> {
   const change = (save ? savePosting : removeSavedPosting)(userId, postingId)
-  let outcome = await trackChange(userId, 'saved', change)
-  // Without a clear answer, it may have been stored all the same. Only ids read since can show that.
-  if (outcome.status === 'failed' && savedAccount(userId)) {
-    const ids = await fetchSavedPostingIds(userId, unmounted.signal).catch(() => undefined)
-    if (ids?.has(postingId) === save) outcome = { status: save ? 'saved' : 'removed' }
-  }
-  const account = savedAccount(userId)
+  const outcome = await trackChange(userId, 'saved', change)
   if (outcome.status === 'saved') {
-    account?.changes.set(postingId, true)
+    savedStates.set(saveKey(userId, postingId), 'saved')
     // A late answer for an account signed out since never replaces the current one's dot.
     if (currentUser.value?.id === userId) unseenSaveAccount.value = userId
   }
-  if (outcome.status === 'removed') account?.changes.set(postingId, false)
+  if (outcome.status === 'removed') savedStates.set(saveKey(userId, postingId), 'unsaved')
   return outcome
 }
 
 function changeSaved(userId: string, postingId: string, save: boolean) {
-  const key = `${userId}/${postingId}`
+  const key = saveKey(userId, postingId)
   const outcome = sendSaveChange(userId, postingId, save)
   const pending = { save, outcome }
   pendingSaves.set(key, pending)
@@ -327,9 +302,9 @@ async function readListings() {
   const request = new AbortController()
   listingsRequest = request
   listingsReadAt = answeredListingChanges()
-  let postings: Posting[]
+  let nearby: NearbyPostings
   try {
-    postings = await fetchNearbyPostings(center.value, radius.value, request.signal)
+    nearby = await fetchNearbyPostings(center.value, radius.value, request.signal)
   } catch {
     if (request === listingsRequest && listings.value.status === 'loading') {
       listings.value = { status: 'failed' }
@@ -340,7 +315,7 @@ async function readListings() {
   if (request !== listingsRequest) return
   if (listingsReadAt !== answeredListingChanges()) return
   listingsRequest = undefined
-  listings.value = { status: 'loaded', postings }
+  listings.value = { status: 'loaded', ...nearby }
 }
 
 // The previous area's postings go at once, so the map and the count never show postings from a
@@ -395,9 +370,14 @@ watch(
 )
 
 watch(
-  [() => currentUser.value?.id, () => answeredChanges(currentUser.value?.id, 'saved')],
-  ([userId]) => loadSavedIds(userId),
-  { immediate: true },
+  [
+    () => selectedPosting.value?.id,
+    () => selected.value?.userId,
+    () => answeredChanges(currentUser.value?.id, 'saved'),
+  ],
+  ([postingId, userId]) => {
+    if (postingId && userId) void checkSaved(userId, postingId)
+  },
 )
 
 // Not while details are open: an unconfirmed report in them can still be sent again.
@@ -431,7 +411,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   listingsRequest?.abort()
   listingsRequest = undefined
-  unmounted.abort()
 })
 </script>
 
@@ -478,7 +457,7 @@ onBeforeUnmount(() => {
             <SavePosting
               v-if="details.userId"
               :state="saveState(details.userId, details.posting.id)"
-              :pending="pendingSaves.get(`${details.userId}/${details.posting.id}`)"
+              :pending="pendingSaves.get(saveKey(details.userId, details.posting.id))"
               @change="changeSaved(details.userId, details.posting.id, $event)"
             />
             <RouterLink

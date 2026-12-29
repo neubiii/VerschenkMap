@@ -164,7 +164,7 @@ Saving is a direct insert under RLS; a repeat fails the primary key (`23505`), w
 - **Listed postings:** the same fields as `nearby_postings` (id, coordinates, address, creation time, display name only when shown, group photo path, listed items as JSON), plus `saved_at` and `own`, whether it is the caller's posting. Never an owner id.
 - **No listed item** (all taken or under an active report): only `id` and `saved_at`; every other column is `null`.
 - **Listing rule:** it repeats `nearby_postings`' items condition (`available`, no active collection report); the two must change together.
-- **Limitations:** PostgREST's `max_rows` (1,000) caps a response, so an account with more saved postings sees only the newest 1,000, and Explore's saved state for older ones is unsaved.
+- **Limitations:** PostgREST's `max_rows` (1,000) caps a response, so an account with more saved postings sees only the newest 1,000, with the exact total.
 
 ## AI analysis usage
 

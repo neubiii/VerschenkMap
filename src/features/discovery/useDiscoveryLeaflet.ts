@@ -332,8 +332,10 @@ export function useDiscoveryLeaflet({
     clearTimeout(hoverTimer)
     document.removeEventListener('keydown', closeOnEscape)
     resizeObserver?.disconnect()
-    if (map) removeMap(map)
+    // Cleared first: ending a pan, remove() fires moveend, which must not start a waiting fit.
+    const removed = map
     map = undefined
+    if (removed) removeMap(removed)
     markers.clear()
   })
 

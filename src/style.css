@@ -71,7 +71,7 @@ body {
 }
 
 /* Focus is moved here programmatically; it isn't a control, so it needs no focus ring. */
-:not(button)[tabindex='-1']:focus {
+:where(h1, h2, h3, h4, p, [role='group'])[tabindex='-1']:focus {
   outline: none;
 }
 

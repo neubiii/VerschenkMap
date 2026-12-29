@@ -42,9 +42,7 @@ const tabs = computed(() => {
 const postingsState = shallowRef<OwnPostingsState>({ status: 'loading' })
 const ownPostings = computed(() => {
   const state = postingsState.value
-  return state.status === 'loaded' && state.userId === currentUser.value?.id
-    ? state.postings
-    : undefined
+  return state.status === 'loaded' && state.userId === currentUser.value?.id ? state : undefined
 })
 
 const collectedState = shallowRef<CollectedItemsState>({ status: 'loading' })
@@ -77,7 +75,8 @@ watch(currentUser, (user) => {
         <ProfileOverview
           v-if="tab === 'information'"
           class="appear"
-          :postings="ownPostings"
+          :postings="ownPostings?.postings"
+          :posting-total="ownPostings?.total"
           :postings-failed="postingsState.status === 'failed'"
           :collected-count="collectedCount"
           :collected-failed="collectedState.status === 'failed'"

@@ -66,12 +66,18 @@ export function withoutItems(posting: Posting, removed: Set<string>): Posting | 
   return first ? { ...posting, items: [first, ...others] } : undefined
 }
 
-// The database filters by distance from the exact pickup location, newest first, at most 200.
+// The most postings nearby_postings returns.
+export const NEARBY_LIMIT = 200
+
+// `limited` when there may be more postings than returned.
+export type NearbyPostings = { postings: Posting[]; limited: boolean }
+
+// The database filters by distance from the exact pickup location, newest first.
 export async function fetchNearbyPostings(
   center: LatLngLiteral,
   radius: DiscoveryRadius,
   signal: AbortSignal,
-): Promise<Posting[]> {
+): Promise<NearbyPostings> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const { data, error } = await supabase
     .rpc('nearby_postings', { center_lat: center.lat, center_lng: center.lng, radius_m: radius })
@@ -79,5 +85,6 @@ export async function fetchNearbyPostings(
   if (error) throw error
   // Without generated database types the client returns `any`; this is the function's result table.
   const rows: NearbyPostingRow[] = data
-  return rows.map(toPosting).filter((posting) => posting !== undefined)
+  const postings = rows.map(toPosting).filter((posting) => posting !== undefined)
+  return { postings, limited: rows.length >= NEARBY_LIMIT }
 }

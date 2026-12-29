@@ -124,12 +124,13 @@ export function reportMessage(outcome: ReportOutcome, item: ListingItem, request
 }
 
 // nearby_postings doesn't say whose a posting is; Row Level Security lets an account read only its
-// own postings.
+// own postings. The API caps the answer, so only a listed id is certain. Newest first, like Explore.
 export async function fetchOwnPostingIds(userId: string, signal: AbortSignal) {
   const { data, error } = await accountClient(userId)
     .from('postings')
     .select('id')
     .eq('owner_id', userId)
+    .order('created_at', { ascending: false })
     .abortSignal(signal)
   if (error) throw error
   const rows: { id: string }[] = data

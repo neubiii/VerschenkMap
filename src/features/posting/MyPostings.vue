@@ -19,9 +19,10 @@ import {
   displayStatus,
   fetchOwnPostings,
   type OwnPosting,
+  type OwnPostings,
   type OwnPostingsState,
 } from './ownPostings'
-import { pendingReportsText, setPendingReports } from './pendingReports'
+import { pendingReportsText, refreshPendingReports, setPendingReports } from './pendingReports'
 
 const emit = defineEmits<{ state: [state: OwnPostingsState] }>()
 
@@ -47,9 +48,10 @@ const statusMessage = computed(() => {
   // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your postings…' : ''
-  const count = current.postings.length
-  if (count === 0) return 'You have no postings yet.'
-  return `${count} ${count === 1 ? 'posting' : 'postings'}.`
+  const { postings, total } = current
+  if (total === 0) return 'You have no postings yet.'
+  if (postings.length < total) return `The newest ${postings.length} of ${total} postings.`
+  return `${total} ${total === 1 ? 'posting' : 'postings'}.`
 })
 
 const reported = computed(() => {
@@ -66,6 +68,11 @@ const reported = computed(() => {
 watch(state, (current) => {
   emit('state', current)
   if (current.status !== 'loaded') return
+  // Older postings that aren't shown may have reports too.
+  if (current.postings.length < current.total) {
+    void refreshPendingReports(current.userId)
+    return
+  }
   setPendingReports(
     current.userId,
     reported.value.reduce((total, { count }) => total + count, 0),
@@ -100,9 +107,9 @@ async function readPostings() {
   const current = new AbortController()
   request = current
   readAt = answered()
-  let postings: OwnPosting[]
+  let own: OwnPostings
   try {
-    postings = await fetchOwnPostings(userId, current.signal)
+    own = await fetchOwnPostings(userId, current.signal)
   } catch {
     if (current !== request) return
     request = undefined
@@ -123,7 +130,7 @@ async function readPostings() {
   }
   checking = false
   const focused = document.activeElement
-  state.value = { status: 'loaded', userId, postings }
+  state.value = { status: 'loaded', userId, ...own }
   await nextTick()
   if (focused && !focused.isConnected) heading.value?.focus()
 }
@@ -150,7 +157,11 @@ function updatePosting(id: string, update: (posting: OwnPosting) => OwnPosting) 
 function removePosting(id: string, photosRemoved: boolean) {
   const current = state.value
   if (current.status !== 'loaded') return
-  state.value = { ...current, postings: current.postings.filter((posting) => posting.id !== id) }
+  state.value = {
+    ...current,
+    postings: current.postings.filter((posting) => posting.id !== id),
+    total: current.total - 1,
+  }
   const outcome = photosRemoved
     ? 'Posting withdrawn.'
     : 'Posting withdrawn. Its photos couldn’t be deleted, so they may stay reachable at their old links.'

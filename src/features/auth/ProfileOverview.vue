@@ -10,6 +10,8 @@ import { fetchDisplayName } from './profile'
 const props = defineProps<{
   // Undefined until they are loaded.
   postings?: OwnPosting[]
+  // More than `postings` when the API doesn't return all of them.
+  postingTotal?: number
   postingsFailed: boolean
   // Undefined until it is loaded.
   collectedCount?: number
@@ -111,8 +113,8 @@ const story = computed(() => {
         </div>
         <dl class="counts">
           <div>
-            <dd>{{ postings.length }}</dd>
-            <dt>{{ postings.length === 1 ? 'posting' : 'postings' }}</dt>
+            <dd>{{ postingTotal }}</dd>
+            <dt>{{ postingTotal === 1 ? 'posting' : 'postings' }}</dt>
           </div>
           <div>
             <dd>{{ takenCount }}</dd>
@@ -129,6 +131,9 @@ const story = computed(() => {
               ? 'Your collected items couldn’t be loaded. Try again under Taken items.'
               : 'Collected items are your own reports. Withdrawn postings and dismissed reports aren’t counted.'
           }}
+          <template v-if="postings.length < (postingTotal ?? 0)">
+            Items given away are counted in your newest {{ postings.length }} postings only.
+          </template>
         </p>
         <RouterLink class="button post" :to="{ name: 'post' }">
           <SquarePlusIcon :size="18" aria-hidden="true" />

@@ -32,6 +32,7 @@ import {
   fetchSavedPostings,
   removeSavedPosting,
   type SavedPosting,
+  type SavedPostings,
   type SaveOutcome,
 } from './savedPostings'
 import { unseenSaveAccount } from './unseenSave'
@@ -40,7 +41,7 @@ import { unseenSaveAccount } from './unseenSave'
 type SavedState =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'loaded'; userId: string; entries: SavedPosting[] }
+  | ({ status: 'loaded'; userId: string } & SavedPostings)
 
 const route = useRoute()
 const router = useRouter()
@@ -66,9 +67,10 @@ const statusMessage = computed(() => {
   // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your saved items…' : ''
-  const count = current.entries.length
-  if (count === 0) return 'You haven’t saved any postings yet.'
-  return `${count} saved ${count === 1 ? 'posting' : 'postings'}, newest saved first.`
+  const { entries, total } = current
+  if (total === 0) return 'You haven’t saved any postings yet.'
+  if (entries.length < total) return `The newest ${entries.length} of ${total} saved postings.`
+  return `${total} saved ${total === 1 ? 'posting' : 'postings'}, newest saved first.`
 })
 
 const selectedEntry = computed(() => {
@@ -107,9 +109,9 @@ async function readSaved() {
   const current = new AbortController()
   request = current
   readAt = answered()
-  let entries: SavedPosting[]
+  let saved: SavedPostings
   try {
-    entries = await fetchSavedPostings(userId, current.signal)
+    saved = await fetchSavedPostings(userId, current.signal)
   } catch {
     if (current === request && state.value.status === 'loading') state.value = { status: 'failed' }
     return
@@ -118,7 +120,7 @@ async function readSaved() {
   request = undefined
   if (unseenSaveAccount.value === userId) unseenSaveAccount.value = undefined
   const focused = document.activeElement
-  state.value = { status: 'loaded', userId, entries }
+  state.value = { status: 'loaded', userId, ...saved }
   await nextTick()
   if (focused && !focused.isConnected) focusPageHeading(heading.value)
 }
@@ -188,7 +190,11 @@ async function remove(userId: string, entry: SavedPosting) {
   }
   // Focus on the card would be lost with it; closing the dialog moves focus itself.
   const hadFocus = Boolean(document.activeElement?.closest(`[data-saved="${entry.id}"]`))
-  state.value = { ...current, entries: current.entries.filter(({ id }) => id !== entry.id) }
+  state.value = {
+    ...current,
+    entries: current.entries.filter(({ id }) => id !== entry.id),
+    total: current.total - 1,
+  }
   notice.value =
     entry.status === 'listed'
       ? `Removed “${postingTitle(entry.posting)}” from your Saved items.`
