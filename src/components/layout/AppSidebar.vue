@@ -1,11 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useRoute } from 'vue-router'
 import { BookmarkIcon, MapIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import LogOutButton from '@/features/auth/LogOutButton.vue'
 import { unseenSaveAccount } from '@/features/discovery/unseenSave'
 
 const { currentUser } = storeToRefs(useAuthStore())
+const route = useRoute()
+
+// Editing a posting belongs to Profile, but isn't the page its link opens.
+const profileCurrent = computed(() => {
+  if (route.name === 'profile') return 'page'
+  return route.name === 'edit-posting' ? 'true' : undefined
+})
 </script>
 
 <template>
@@ -39,7 +48,7 @@ const { currentUser } = storeToRefs(useAuthStore())
           </RouterLink>
         </li>
         <li>
-          <RouterLink class="nav-item" :to="{ name: 'profile' }">
+          <RouterLink class="nav-item" :to="{ name: 'profile' }" :aria-current="profileCurrent">
             <UserRoundIcon class="nav-icon" :size="20" aria-hidden="true" />
             <span class="nav-label">Profile</span>
           </RouterLink>
@@ -113,7 +122,7 @@ const { currentUser } = storeToRefs(useAuthStore())
 }
 
 @media (hover: hover) {
-  .nav-item:not([aria-current='page']):hover {
+  .nav-item:not([aria-current]):hover {
     background: var(--color-accent-soft);
     scale: var(--hover-scale);
   }
@@ -124,7 +133,7 @@ const { currentUser } = storeToRefs(useAuthStore())
 }
 
 /* RouterLink sets aria-current on the link to the current view. */
-.nav-item[aria-current='page'] {
+.nav-item[aria-current] {
   font-weight: 600;
   background: var(--color-accent-light);
 }

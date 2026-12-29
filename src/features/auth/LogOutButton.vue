@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { inject, ref } from 'vue'
 import { LogOutIcon } from '@lucide/vue'
-import { authErrorMessage, signOut } from './auth'
+import { authErrorMessage, confirmLogOutKey, signOut } from './auth'
 
+const confirmLogOut = inject(confirmLogOutKey, () => true)
 const loggingOut = ref(false)
 const error = ref('')
 
 async function logOut() {
-  if (loggingOut.value) return
+  if (loggingOut.value || !confirmLogOut()) return
   loggingOut.value = true
   error.value = ''
   try {

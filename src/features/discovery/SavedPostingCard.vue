@@ -37,7 +37,7 @@ const photo = computed(() => {
     >
       <template #corner>
         <button
-          class="icon-button compact"
+          class="icon-button compact danger"
           type="button"
           title="Remove from Saved items"
           :aria-label="`${removing ? 'Removing' : 'Remove'} “${postingTitle(entry.posting)}” from Saved items`"
@@ -55,7 +55,7 @@ const photo = computed(() => {
         {{ dateFormat.format(entry.savedAt) }}.
       </p>
       <button
-        class="button gone-remove"
+        class="button danger gone-remove"
         type="button"
         :aria-disabled="removing || undefined"
         @click="emit('remove')"

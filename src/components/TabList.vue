@@ -58,26 +58,26 @@ function onKeydown(event: KeyboardEvent, index: number) {
   font: inherit;
   font-size: 0.9375rem;
   font-weight: 600;
-  color: var(--color-ink);
+  color: var(--color-muted);
   cursor: pointer;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-control);
   transition:
+    color var(--transition),
     background-color var(--transition),
-    border-color var(--transition),
     scale var(--transition);
 }
 
 .tab[aria-selected='true'] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  color: var(--color-ink);
+  background: var(--color-accent-light);
 }
 
 @media (hover: hover) {
   .tab:not([aria-selected='true']):hover {
-    background: var(--color-accent-light);
-    border-color: var(--color-accent-light);
+    color: var(--color-ink);
+    background: var(--color-accent-soft);
     scale: var(--hover-scale);
   }
 }

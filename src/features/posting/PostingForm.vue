@@ -2,14 +2,13 @@
 import { computed, nextTick, ref } from 'vue'
 import { ArrowLeftIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from '@lucide/vue'
 import GroupPhotoCard from './GroupPhotoCard.vue'
+import ItemFields from './ItemFields.vue'
 import type { ItemSuggestion } from './itemSuggestions'
 import PhotoInput from './PhotoInput.vue'
 import {
   createDraftItem,
-  DESCRIPTION_MAX_LENGTH,
   hasTitle,
   MAX_ITEMS,
-  TITLE_MAX_LENGTH,
   type DraftItem,
   type PhotoApproach,
 } from './postingDraft'
@@ -36,8 +35,6 @@ const triedNext = ref(false)
 
 const cardId = (item: DraftItem) => `item-${item.id}`
 const titleId = (item: DraftItem) => `item-title-${item.id}`
-const titleErrorId = (item: DraftItem) => `item-title-error-${item.id}`
-const descriptionId = (item: DraftItem) => `item-description-${item.id}`
 
 function titleInvalid(item: DraftItem) {
   return triedNext.value && !hasTitle(item)
@@ -122,37 +119,16 @@ function next() {
           :photo-of="`item ${index + 1}`"
         />
 
-        <div class="card-fields">
-          <label class="field-label" :for="titleId(item)">Title</label>
-          <input
-            :id="titleId(item)"
-            v-model="item.title"
-            class="field-input"
-            type="text"
-            autocomplete="off"
-            :maxlength="TITLE_MAX_LENGTH"
-            :aria-invalid="titleInvalid(item)"
-            :aria-describedby="titleInvalid(item) ? titleErrorId(item) : undefined"
-          />
-          <p v-if="titleInvalid(item)" :id="titleErrorId(item)" class="field-error">
-            Enter a title for this item.
-          </p>
-
-          <label class="field-label" :for="descriptionId(item)">
-            Description <span class="optional">(optional)</span>
-          </label>
-          <textarea
-            :id="descriptionId(item)"
-            v-model="item.description"
-            class="field-input"
-            rows="3"
-            :maxlength="DESCRIPTION_MAX_LENGTH"
-          ></textarea>
-        </div>
+        <ItemFields
+          v-model:title="item.title"
+          v-model:description="item.description"
+          :title-id="titleId(item)"
+          :title-invalid="titleInvalid(item)"
+        />
 
         <button
           v-if="items.length > 1"
-          class="button remove-item"
+          class="button danger remove-item"
           type="button"
           @click="removeItem(index)"
         >
@@ -197,11 +173,6 @@ function next() {
 /* Focused only programmatically. */
 .item-card:focus {
   outline: none;
-}
-
-.card-fields {
-  display: grid;
-  padding: 0.25rem 0.375rem 0.375rem;
 }
 
 .remove-item {

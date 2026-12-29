@@ -2,7 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
-import { LogInIcon, SparklesIcon } from '@lucide/vue'
+import { InfoIcon, LogInIcon, SparklesIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import { supabase } from '@/supabase'
 import { AI_PHOTO_MAX_BYTES, suggestItems, type ItemSuggestion } from './itemSuggestions'
@@ -132,13 +132,19 @@ async function suggest() {
       <PhotoInput v-model="photo" photo-of="all items" />
       <div class="about">
         <p class="hint rules">JPEG, PNG or WebP, up to 5 MB</p>
-        <p class="pitch">
-          Let AI identify the items in your photo and fill in the posting form for you.
-        </p>
-        <details class="privacy">
-          <summary>Sent to Cloudflare for analysis</summary>
-          Only when you choose “Suggest items”. VerschenkMap stores your photo only if you publish.
-        </details>
+        <div class="ai">
+          <p class="pitch">
+            Let AI identify the items in your photo and fill in the posting form for you.
+          </p>
+          <details class="privacy">
+            <summary class="icon-button compact" title="How AI uses your photo">
+              <InfoIcon :size="16" aria-hidden="true" />
+              <span class="visually-hidden">How AI uses your photo</span>
+            </summary>
+            “Suggest items” sends this photo to Cloudflare for analysis. VerschenkMap stores it only
+            if you publish.
+          </details>
+        </div>
         <p v-if="hint" id="suggest-hint" class="hint">{{ hint }}</p>
       </div>
     </div>
@@ -190,8 +196,13 @@ async function suggest() {
   font-size: 0.8125rem;
 }
 
+.ai {
+  position: relative;
+}
+
 .pitch {
   margin: 0;
+  padding-right: 2.25rem;
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
@@ -202,10 +213,14 @@ async function suggest() {
   color: var(--color-muted);
 }
 
+.privacy[open] {
+  padding-top: 0.375rem;
+}
+
 .privacy summary {
-  width: fit-content;
-  padding-block: 0.25rem;
-  cursor: pointer;
+  position: absolute;
+  top: -0.25rem;
+  right: 0;
 }
 
 .outcome {

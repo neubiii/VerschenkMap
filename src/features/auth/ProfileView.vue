@@ -4,6 +4,8 @@ import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import TabList from '@/components/TabList.vue'
+import CollectedItems from '@/features/discovery/CollectedItems.vue'
+import type { CollectedItemsState } from '@/features/discovery/collectedItems'
 import MyPostings from '@/features/posting/MyPostings.vue'
 import type { OwnPostingsState } from '@/features/posting/ownPostings'
 import { useAuthStore } from './authStore'
@@ -37,6 +39,14 @@ const ownPostings = computed(() => {
     : undefined
 })
 
+const collectedState = shallowRef<CollectedItemsState>({ status: 'loading' })
+const collectedCount = computed(() => {
+  const state = collectedState.value
+  return state.status === 'loaded' && state.userId === currentUser.value?.id
+    ? state.total
+    : undefined
+})
+
 // Covers signing out here or in another tab, and a session that can no longer be refreshed.
 watch(currentUser, (user) => {
   if (!user) router.replace({ name: 'sign-in', query: { redirect: route.path } })
@@ -57,13 +67,12 @@ watch(currentUser, (user) => {
             class="appear"
             :postings="ownPostings"
             :postings-failed="postingsState.status === 'failed'"
+            :collected-count="collectedCount"
+            :collected-failed="collectedState.status === 'failed'"
           />
-          <!-- Stays mounted, so an open form or a change being saved survives switching tabs. -->
-          <MyPostings
-            v-show="tab !== 'information'"
-            :show="tab === 'taken' ? 'taken' : 'posted'"
-            @state="postingsState = $event"
-          />
+          <!-- Stays mounted, so an open question or a change being saved survives switching tabs. -->
+          <MyPostings v-show="tab === 'posted'" @state="postingsState = $event" />
+          <CollectedItems v-show="tab === 'taken'" @state="collectedState = $event" />
         </div>
       </template>
     </div>

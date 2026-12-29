@@ -51,7 +51,7 @@ function remove() {
       <PhotoPreview
         v-if="photo"
         class="preview appear"
-        :file="photo"
+        :photo="photo"
         :alt="`Preview of the photo of ${photoOf}`"
       />
 
@@ -66,15 +66,20 @@ function remove() {
           :aria-describedby="error ? errorId : undefined"
           @change="pick"
         />
-        <label :class="photo ? 'button compact' : 'add-photo'" :for="chooseId">
+        <label
+          :class="photo ? 'icon-button compact' : 'add-photo'"
+          :for="chooseId"
+          :title="photo ? 'Replace photo' : undefined"
+        >
           <component
             :is="photo ? RefreshCwIcon : ImagePlusIcon"
             :size="photo ? 16 : 26"
             aria-hidden="true"
           />
-          <span>
-            {{ photo ? 'Replace' : 'Add photo'
-            }}<span class="visually-hidden">{{ photo ? ' photo' : '' }} of {{ photoOf }}</span>
+          <span :class="{ 'visually-hidden': photo }">
+            {{ photo ? 'Replace' : 'Add' }} photo<span class="visually-hidden">
+              of {{ photoOf }}</span
+            >
           </span>
         </label>
 
@@ -91,7 +96,7 @@ function remove() {
             @change="pick"
           />
           <label :class="photo ? 'icon-button compact' : 'button'" :for="cameraId">
-            <CameraIcon :size="18" aria-hidden="true" />
+            <CameraIcon :size="photo ? 16 : 18" aria-hidden="true" />
             <span :class="{ 'visually-hidden': photo }">
               Take photo<span class="visually-hidden"> of {{ photoOf }}</span>
             </span>
@@ -100,7 +105,7 @@ function remove() {
 
         <button
           v-if="photo"
-          class="icon-button compact"
+          class="icon-button compact danger"
           type="button"
           :aria-label="`Remove photo of ${photoOf}`"
           title="Remove photo"

@@ -98,7 +98,7 @@ onUnmounted(() => {
           account. Discarding the draft doesn’t undo that.
         </p>
         <button
-          class="button"
+          class="button danger"
           type="button"
           :aria-disabled="publishState.status === 'busy'"
           @click="discardDraft"

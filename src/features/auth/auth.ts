@@ -1,7 +1,11 @@
+import type { InjectionKey } from 'vue'
 import { isAuthApiError, isAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { supabase } from '@/supabase'
 
 export const PASSWORD_MIN_LENGTH = 8
+
+// Lets a page with unsaved changes ask before its Log out button signs out.
+export const confirmLogOutKey: InjectionKey<() => boolean> = Symbol('confirmLogOut')
 
 function auth() {
   if (!supabase) throw new Error('Supabase is not configured.')

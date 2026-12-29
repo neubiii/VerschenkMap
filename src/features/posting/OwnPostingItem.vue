@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
-import { HeartIcon, PackageCheckIcon, PencilIcon, UndoIcon } from '@lucide/vue'
+import { HeartIcon, PackageCheckIcon, UndoIcon } from '@lucide/vue'
 import {
   dismissCollectionReport,
   displayStatus,
   markItemTaken,
-  saveItem,
   type OwnPostingItem,
 } from './ownPostings'
-import { DESCRIPTION_MAX_LENGTH, TITLE_MAX_LENGTH } from './postingDraft'
 
 const props = defineProps<{
   // The account the item belongs to, which every change is sent as.
@@ -20,7 +18,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   saving: [active: boolean]
-  saved: [changes: Pick<OwnPostingItem, 'title' | 'description'>]
   taken: []
   dismissed: []
   unconfirmed: []
@@ -35,8 +32,6 @@ const STATUS_LABELS = {
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
 
 const itemTitle = useTemplateRef<HTMLHeadingElement>('itemTitle')
-const editButton = useTemplateRef<HTMLButtonElement>('editButton')
-const titleInput = useTemplateRef<HTMLInputElement>('titleInput')
 const markButton = useTemplateRef<HTMLButtonElement>('markButton')
 const keepButton = useTemplateRef<HTMLButtonElement>('keepButton')
 const dismissButton = useTemplateRef<HTMLButtonElement>('dismissButton')
@@ -45,61 +40,11 @@ const confirmingTaken = ref(false)
 const marking = ref(false)
 const confirmingDismissal = ref(false)
 const dismissing = ref(false)
-const editing = ref(false)
-const saving = ref(false)
-const title = ref('')
-const description = ref('')
-const titleMissing = ref(false)
-const saveError = ref('')
 
 const fieldId = (field: string) => `item-${props.item.id}-${field}`
 
 const status = computed(() => displayStatus(props.item))
 const confirming = computed(() => confirmingTaken.value || confirmingDismissal.value)
-
-async function startEditing() {
-  title.value = props.item.title
-  description.value = props.item.description ?? ''
-  titleMissing.value = false
-  saveError.value = ''
-  editing.value = true
-  await nextTick()
-  titleInput.value?.focus()
-}
-
-async function stopEditing() {
-  editing.value = false
-  await nextTick()
-  editButton.value?.focus()
-}
-
-async function save() {
-  if (saving.value || props.locked) return
-  saveError.value = ''
-  titleMissing.value = !title.value.trim()
-  if (titleMissing.value) {
-    titleInput.value?.focus()
-    return
-  }
-  saving.value = true
-  emit('saving', true)
-  const result = await saveItem(props.userId, props.item.id, {
-    title: title.value,
-    description: description.value,
-  })
-  saving.value = false
-  emit('saving', false)
-  if (result.status === 'unconfirmed') {
-    emit('unconfirmed')
-    return
-  }
-  if (result.status === 'failed') {
-    saveError.value = result.message
-    return
-  }
-  emit('saved', result.value)
-  void stopEditing()
-}
 
 async function askToMarkTaken() {
   confirmingTaken.value = true
@@ -177,58 +122,7 @@ async function dismissReport() {
       decoding="async"
     />
 
-    <form v-if="editing" class="item-form" @submit.prevent="save">
-      <label class="field-label" :for="fieldId('title')">Title</label>
-      <input
-        :id="fieldId('title')"
-        ref="titleInput"
-        v-model="title"
-        class="field-input"
-        type="text"
-        autocomplete="off"
-        :maxlength="TITLE_MAX_LENGTH"
-        :readonly="saving"
-        :aria-invalid="titleMissing"
-        :aria-describedby="titleMissing ? fieldId('title-error') : undefined"
-      />
-      <p v-if="titleMissing" :id="fieldId('title-error')" class="field-error">
-        Enter a title for this item.
-      </p>
-
-      <label class="field-label" :for="fieldId('description')">
-        Description <span class="optional">(optional)</span>
-      </label>
-      <textarea
-        :id="fieldId('description')"
-        v-model="description"
-        class="field-input"
-        rows="3"
-        :maxlength="DESCRIPTION_MAX_LENGTH"
-        :readonly="saving"
-      ></textarea>
-
-      <p v-if="saveError" class="field-error" role="alert">{{ saveError }}</p>
-      <p v-if="locked && !saving" class="hint">
-        Another change to this posting is being saved. Save this one when it’s done.
-      </p>
-
-      <div class="form-actions">
-        <!-- aria-disabled rather than disabled, so the button keeps focus while the request runs. -->
-        <button class="button button-primary" type="submit" :aria-disabled="saving || locked">
-          {{ saving ? 'Saving…' : 'Save item' }}
-        </button>
-        <button
-          class="button"
-          type="button"
-          :aria-disabled="saving"
-          @click="saving || stopEditing()"
-        >
-          Cancel
-        </button>
-      </div>
-    </form>
-
-    <div v-else class="item-body">
+    <div class="item-body">
       <div class="item-text">
         <h4 ref="itemTitle" class="item-title" tabindex="-1">{{ item.title }}</h4>
         <p class="item-status">
@@ -242,19 +136,8 @@ async function dismissReport() {
         </p>
       </div>
 
-      <!-- Taken items are a read-only record, so only available items have actions. -->
-      <div v-if="item.status === 'available' && !confirming" class="item-actions">
-        <button ref="editButton" class="button" type="button" @click="startEditing">
-          <PencilIcon :size="16" aria-hidden="true" />
-          Edit<span class="visually-hidden"> {{ item.title }}</span>
-        </button>
-        <button
-          v-if="status === 'available'"
-          ref="markButton"
-          class="button"
-          type="button"
-          @click="askToMarkTaken"
-        >
+      <div v-if="status === 'available' && !confirming" class="item-actions">
+        <button ref="markButton" class="button" type="button" @click="askToMarkTaken">
           <PackageCheckIcon :size="16" aria-hidden="true" />
           Mark as taken<span class="visually-hidden"> {{ item.title }}</span>
         </button>
@@ -374,22 +257,10 @@ async function dismissReport() {
   border-radius: var(--radius-control);
 }
 
-.item-body,
-.item-form {
-  flex: 1;
-  min-width: 0;
-}
-
-.item-form {
-  display: grid;
-}
-
-.item-form .field-label:first-child {
-  margin-top: 0;
-}
-
 /* The actions sit beside the text while both fit, and below it otherwise. */
 .item-body {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;

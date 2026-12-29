@@ -17,6 +17,8 @@
   --color-accent-light: #ffee97;
   --color-accent-soft: #fff8db;
   --color-error: #b3261e;
+  --color-available: #a8e0b0;
+  --color-available-line: #2e7d4f;
   --color-disabled: #8c8c8c;
   --color-field-line: #858585;
 
@@ -143,6 +145,13 @@ body {
 
   background: var(--color-accent);
   border-color: var(--color-accent);
+}
+
+/* Deletes, removes or withdraws something. */
+.button.danger,
+.icon-button.danger {
+  --hover-color: var(--color-surface);
+  --hover-background: var(--color-error);
 }
 
 /* A square button holding only an icon, with an aria-label. */
@@ -336,17 +345,19 @@ body {
   flex-shrink: 0;
   width: 0.625rem;
   height: 0.625rem;
-  background: var(--color-black);
-  border: 1px solid var(--color-black);
+  background: var(--color-available);
+  border: 1px solid var(--color-available-line);
   border-radius: var(--radius-pill);
 }
 
 .status-mark.reported {
   background: var(--color-accent);
+  border-color: var(--color-black);
 }
 
 .status-mark.taken {
   background: var(--color-surface);
+  border-color: var(--color-black);
 }
 
 /* Card sections, form fields, hints and errors. */

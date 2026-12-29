@@ -3,7 +3,6 @@ import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { MapPinIcon, PencilIcon, Trash2Icon, UserIcon } from '@lucide/vue'
 import { itemCountText } from '@/features/discovery/postingText'
 import OwnPostingItem from './OwnPostingItem.vue'
-import PostingDetailsForm from './PostingDetailsForm.vue'
 import {
   displayStatus,
   withdrawPosting,
@@ -27,18 +26,14 @@ const emit = defineEmits<{
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
-const editButton = useTemplateRef<HTMLButtonElement>('editButton')
 const withdrawButton = useTemplateRef<HTMLButtonElement>('withdrawButton')
 const keepButton = useTemplateRef<HTMLButtonElement>('keepButton')
 
 const savedMessage = ref('')
 
-const editing = ref(false)
-
 const confirmingWithdrawal = ref(false)
 const withdrawing = ref(false)
-// One change to this posting at a time: an item save, marking taken or dismissing a report, a
-// details save or the withdrawal. Other postings have their own cards, so they stay usable.
+// One change to this posting at a time: marking taken, dismissing a report or the withdrawal. Other postings have their own cards, so they stay usable.
 const mutating = ref(false)
 
 const elementId = (part: string) => `posting-${props.posting.id}-${part}`
@@ -66,11 +61,6 @@ function updateItem(itemId: string, changes: Partial<Item>) {
   }))
 }
 
-function saveItemChanges(itemId: string, changes: Pick<Item, 'title' | 'description'>) {
-  updateItem(itemId, changes)
-  savedMessage.value = `Saved “${changes.title}”.`
-}
-
 // nearby_postings leaves out a posting once its last available item is taken.
 function showTaken(taken: Item) {
   const last = takenCount.value === props.posting.items.length - 1
@@ -83,28 +73,6 @@ function showTaken(taken: Item) {
 function showDismissed(item: Item) {
   updateItem(item.id, { report: undefined })
   savedMessage.value = `Report on “${item.title}” dismissed. It’s on the map again.`
-}
-
-function startEditing() {
-  savedMessage.value = ''
-  editing.value = true
-}
-
-async function stopEditing() {
-  editing.value = false
-  await nextTick()
-  editButton.value?.focus()
-}
-
-function applySavedDetails(
-  changes: Pick<OwnPosting, 'pickupAddress' | 'showDisplayName'>,
-  movedPin: boolean,
-) {
-  emit('updated', (posting) => ({ ...posting, ...changes }))
-  savedMessage.value = movedPin
-    ? 'Pickup location, address and name choice saved.'
-    : 'Pickup address and name choice saved.'
-  void stopEditing()
 }
 
 async function askToWithdraw() {
@@ -140,13 +108,6 @@ async function withdraw() {
     <div class="summary">
       <p :id="elementId('date')" class="date">Posted {{ dateFormat.format(posting.createdAt) }}</p>
       <h3 :id="elementId('title')" class="count">{{ itemCountText(posting) }}</h3>
-      <div class="segments" aria-hidden="true">
-        <span
-          v-for="item in posting.items"
-          :key="item.id"
-          :class="['status-mark', displayStatus(item)]"
-        ></span>
-      </div>
       <ul class="tally">
         <li v-for="entry in tally" :key="entry.status">
           <span :class="['status-mark', entry.status]"></span>
@@ -172,7 +133,6 @@ async function withdraw() {
         :item="item"
         :locked="mutating"
         @saving="mutating = $event"
-        @saved="saveItemChanges(item.id, $event)"
         @taken="showTaken(item)"
         @dismissed="showDismissed(item)"
         @unconfirmed="emit('unconfirmed')"
@@ -180,18 +140,7 @@ async function withdraw() {
     </ol>
 
     <div class="manage">
-      <PostingDetailsForm
-        v-if="editing"
-        :user-id="userId"
-        :posting="posting"
-        :locked="mutating"
-        @saving="mutating = $event"
-        @saved="applySavedDetails"
-        @unconfirmed="emit('unconfirmed')"
-        @cancel="stopEditing"
-      />
-
-      <div v-else class="details">
+      <div class="details">
         <p class="fact">
           <MapPinIcon :size="16" aria-hidden="true" />
           <span v-if="posting.pickupAddress">Pickup: {{ posting.pickupAddress }}</span>
@@ -205,16 +154,6 @@ async function withdraw() {
               : 'Anonymous: viewers don’t see who posted these items.'
           }}
         </p>
-        <button
-          ref="editButton"
-          class="button"
-          type="button"
-          :aria-disabled="withdrawing"
-          @click="withdrawing || startEditing()"
-        >
-          <PencilIcon :size="16" aria-hidden="true" />
-          Edit pickup location and name
-        </button>
       </div>
 
       <!-- The card itself shows the saved values, so this is only for assistive tech. -->
@@ -234,12 +173,7 @@ async function withdraw() {
           A change to this posting is being saved. You can withdraw it when that’s done.
         </p>
         <div class="actions">
-          <button
-            class="button button-danger"
-            type="button"
-            :aria-disabled="mutating"
-            @click="withdraw"
-          >
+          <button class="button danger" type="button" :aria-disabled="mutating" @click="withdraw">
             <Trash2Icon :size="16" aria-hidden="true" />
             {{ withdrawing ? 'Withdrawing…' : 'Withdraw permanently' }}
           </button>
@@ -254,16 +188,19 @@ async function withdraw() {
           </button>
         </div>
       </div>
-      <button
-        v-else
-        ref="withdrawButton"
-        class="button button-danger"
-        type="button"
-        @click="askToWithdraw"
-      >
-        <Trash2Icon :size="16" aria-hidden="true" />
-        Withdraw posting
-      </button>
+      <div v-else class="posting-actions">
+        <RouterLink
+          class="button"
+          :to="{ name: 'edit-posting', params: { postingId: posting.id } }"
+        >
+          <PencilIcon :size="16" aria-hidden="true" />
+          Edit posting
+        </RouterLink>
+        <button ref="withdrawButton" class="button danger" type="button" @click="askToWithdraw">
+          <Trash2Icon :size="16" aria-hidden="true" />
+          Withdraw posting
+        </button>
+      </div>
     </div>
   </article>
 </template>
@@ -311,19 +248,6 @@ async function withdraw() {
   letter-spacing: -0.03em;
 }
 
-/* One segment per item, in the order of the items. */
-.segments {
-  display: flex;
-  gap: 0.25rem;
-  width: 100%;
-}
-
-.segments .status-mark {
-  flex: 1;
-  width: auto;
-  transition: background-color var(--transition);
-}
-
 .tally {
   display: flex;
   flex-wrap: wrap;
@@ -364,10 +288,9 @@ async function withdraw() {
 }
 
 .manage {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
-  align-content: start;
-  justify-items: start;
   min-width: 0;
   padding: 1rem 0.75rem 0.75rem;
 }
@@ -375,11 +298,17 @@ async function withdraw() {
 .details {
   display: grid;
   gap: 0.5rem;
-  justify-items: start;
 }
 
-.details .button {
-  margin-top: 0.5rem;
+/* At the bottom of the column, however long the item list beside it is. */
+.posting-actions,
+.withdrawal {
+  margin-top: auto;
+}
+
+.posting-actions {
+  display: grid;
+  gap: 0.5rem;
 }
 
 .manage .button {
@@ -420,12 +349,6 @@ async function withdraw() {
   margin-top: 0.75rem;
 }
 
-.button-danger {
-  --hover-background: var(--color-error);
-
-  color: var(--color-error);
-}
-
 @media (width < 64rem) {
   .posting {
     grid-template-rows: none;
@@ -442,6 +365,11 @@ async function withdraw() {
     margin-inline: 0.75rem;
     padding: 1rem 0 0.75rem;
     border-top: 1px solid var(--color-line);
+  }
+
+  .posting-actions {
+    display: flex;
+    flex-wrap: wrap;
   }
 
   .posting-photo {

@@ -7,6 +7,8 @@ const props = defineProps<{
   step: PostingStep
   // The index of the last step that can be opened directly.
   openUpTo: number
+  // The index of the first one, when earlier steps can't be opened.
+  openFrom?: number
   locked: boolean
 }>()
 
@@ -29,7 +31,12 @@ const steps = computed(() => {
       name,
       current,
       done: published || (!current && index < props.openUpTo),
-      canOpen: !published && !props.locked && !current && index <= props.openUpTo,
+      canOpen:
+        !published &&
+        !props.locked &&
+        !current &&
+        index >= (props.openFrom ?? 0) &&
+        index <= props.openUpTo,
     }
   })
 })

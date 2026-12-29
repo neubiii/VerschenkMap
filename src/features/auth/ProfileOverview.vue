@@ -11,6 +11,9 @@ const props = defineProps<{
   // Undefined until they are loaded.
   postings?: OwnPosting[]
   postingsFailed: boolean
+  // Undefined until it is loaded.
+  collectedCount?: number
+  collectedFailed: boolean
 }>()
 
 const { currentUser } = storeToRefs(useAuthStore())
@@ -106,13 +109,6 @@ const story = computed(() => {
           <p class="story-title">{{ story.title }}</p>
           <p class="story-text">{{ story.text }}</p>
         </div>
-        <div v-if="items.length" class="marks" aria-hidden="true">
-          <span
-            v-for="item in items"
-            :key="item.id"
-            :class="['mark', { taken: item.status === 'taken' }]"
-          ></span>
-        </div>
         <dl class="counts">
           <div>
             <dd>{{ postings.length }}</dd>
@@ -120,10 +116,21 @@ const story = computed(() => {
           </div>
           <div>
             <dd>{{ takenCount }}</dd>
-            <dt>{{ takenCount === 1 ? 'item' : 'items' }} marked as taken</dt>
+            <dt>{{ takenCount === 1 ? 'item' : 'items' }} given away</dt>
+          </div>
+          <div>
+            <dd>{{ collectedCount ?? (collectedFailed ? '–' : '…') }}</dd>
+            <dt>{{ collectedCount === 1 ? 'item' : 'items' }} collected</dt>
           </div>
         </dl>
-        <RouterLink class="button button-secondary post" :to="{ name: 'post' }">
+        <p class="counts-note">
+          {{
+            collectedFailed
+              ? 'Your collected items couldn’t be loaded. Try again under Taken items.'
+              : 'Collected items are your own reports. Withdrawn postings and dismissed reports aren’t counted.'
+          }}
+        </p>
+        <RouterLink class="button post" :to="{ name: 'post' }">
           <SquarePlusIcon :size="18" aria-hidden="true" />
           Post free items
         </RouterLink>
@@ -215,30 +222,12 @@ const story = computed(() => {
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.03em;
-  color: var(--color-accent);
+  color: var(--color-accent-soft);
   text-wrap: balance;
 }
 
 .story-text {
   max-width: 48ch;
-}
-
-/* One mark per item, filled once it is taken. */
-.marks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-.mark {
-  width: 1rem;
-  height: 1rem;
-  border: 1.5px solid var(--color-accent);
-  border-radius: 0.25rem;
-}
-
-.mark.taken {
-  background: var(--color-accent);
 }
 
 .counts {
@@ -264,8 +253,18 @@ const story = computed(() => {
   display: grid;
 }
 
+.contribution .counts-note {
+  max-width: 48ch;
+  margin-top: -0.5rem;
+  font-size: 0.875rem;
+}
+
 .contribution .post {
-  --hover-background: var(--color-surface);
+  --hover-color: var(--color-ink);
+  --hover-background: var(--color-accent-hover);
+
+  background: var(--color-accent-light);
+  border-color: var(--color-accent-light);
 }
 
 .contribution :focus-visible {

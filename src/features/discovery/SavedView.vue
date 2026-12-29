@@ -295,7 +295,7 @@ onBeforeUnmount(() => {
       >
         <template #actions>
           <button
-            class="button"
+            class="button danger"
             type="button"
             :aria-disabled="isRemoving(state.userId, selectedEntry.id) || undefined"
             @click="remove(state.userId, selectedEntry)"

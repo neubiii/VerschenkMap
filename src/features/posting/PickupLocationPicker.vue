@@ -279,7 +279,6 @@ onBeforeUnmount(() => {
       <h2 id="address-heading" class="panel-title">Address</h2>
       <PickupAddressField
         v-model="address"
-        has-map
         :status="addressStatus"
         :near="suggestionBias"
         @edit="onAddressEdit"
