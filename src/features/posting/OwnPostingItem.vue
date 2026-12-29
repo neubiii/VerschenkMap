@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { HeartIcon, PackageCheckIcon, UndoIcon } from '@lucide/vue'
+import { trackChange } from '@/accountChanges'
 import {
   dismissCollectionReport,
   displayStatus,
   markItemTaken,
   type OwnPostingItem,
 } from './ownPostings'
-import { recheckAfter } from './pendingReports'
 
 const props = defineProps<{
   // The account the item belongs to, which every change is sent as.
@@ -47,6 +47,12 @@ const fieldId = (field: string) => `item-${props.item.id}-${field}`
 const status = computed(() => displayStatus(props.item))
 const confirming = computed(() => confirmingTaken.value || confirmingDismissal.value)
 
+// A newer read can show that an open question no longer applies.
+watch([status, () => props.item.report?.id], ([current]) => {
+  confirmingDismissal.value = false
+  if (current === 'taken') confirmingTaken.value = false
+})
+
 async function askToMarkTaken() {
   confirmingTaken.value = true
   await nextTick()
@@ -66,7 +72,11 @@ async function markTaken() {
   if (marking.value || props.locked) return
   marking.value = true
   emit('saving', true)
-  const confirmed = await recheckAfter(props.userId, markItemTaken(props.userId, props.item.id))
+  const confirmed = await trackChange(
+    props.userId,
+    'postings',
+    markItemTaken(props.userId, props.item.id),
+  )
   marking.value = false
   emit('saving', false)
   if (!confirmed) {
@@ -98,8 +108,9 @@ async function dismissReport() {
   if (!report || dismissing.value || props.locked) return
   dismissing.value = true
   emit('saving', true)
-  const confirmed = await recheckAfter(
+  const confirmed = await trackChange(
     props.userId,
+    'postings',
     dismissCollectionReport(props.userId, report.id),
   )
   dismissing.value = false

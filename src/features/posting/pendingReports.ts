@@ -4,7 +4,6 @@ import { accountClient } from '@/supabase'
 // Collection reports waiting for their owner: not dismissed, on items not marked as taken. Kept by
 // account, so a count never shows for another; in memory only.
 const pending = shallowRef<{ userId: string; count: number }>()
-// The latest read, kept once answered. Unset while Profile's loaded postings supply the count.
 let request: AbortController | undefined
 
 export function pendingReportCount(userId: string | undefined) {
@@ -39,13 +38,6 @@ export async function refreshPendingReports(userId: string | undefined) {
   } catch {
     // As above.
   }
-}
-
-// If the owner leaves Profile while a change is being saved, the count read since then may miss it.
-export async function recheckAfter<T>(userId: string, change: Promise<T>) {
-  const outcome = await change
-  if (request && pending.value?.userId === userId) void refreshPendingReports(userId)
-  return outcome
 }
 
 export function pendingReportsText(count: number) {

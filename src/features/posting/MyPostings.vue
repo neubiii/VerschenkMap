@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { storeToRefs } from 'pinia'
 import { ArrowDownIcon, PackageIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
+import { answeredChanges, hasPendingChanges } from '@/accountChanges'
 import { useAuthStore } from '@/features/auth/authStore'
 import OwnPostingCard from './OwnPostingCard.vue'
 import {
@@ -22,6 +32,10 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const notice = ref('')
 // The request in flight, aborted when a newer one starts or this section unmounts.
 let request: AbortController | undefined
+// The changes answered when the latest read started; it may miss any answered since.
+let readAt = 0
+// Whether the read in flight checks a change that couldn't be confirmed.
+let checking = false
 
 const statusMessage = computed(() => {
   const current = state.value
@@ -53,27 +67,60 @@ watch(state, (current) => {
   )
 })
 
-// Resets to loading first, so one account's postings are never shown while another's load.
-// Returns whether the postings loaded, or undefined if a newer read or account replaced this one.
-async function loadPostings(): Promise<boolean | undefined> {
+const answered = () => answeredChanges(currentUser.value?.id, 'postings')
+const changing = () => hasPendingChanges(currentUser.value?.id, 'postings')
+
+// Shown cards aren't replaced while a change is being saved: a posting being withdrawn could be gone
+// before its card reports the outcome. The change's answer starts a new read.
+function mustWait() {
+  return state.value.status === 'loaded' && changing()
+}
+
+// Keeps what is shown until the postings arrive, and if they can't be read.
+async function readPostings() {
   request?.abort()
   request = undefined
-  state.value = { status: 'loading' }
   const userId = currentUser.value?.id
-  if (!userId) return undefined
+  if (!userId) return
 
   const current = new AbortController()
   request = current
+  readAt = answered()
+  let postings: OwnPosting[]
   try {
-    const postings = await fetchOwnPostings(userId, current.signal)
-    if (current !== request) return undefined
-    state.value = { status: 'loaded', userId, postings }
-    return true
+    postings = await fetchOwnPostings(userId, current.signal)
   } catch {
-    if (current !== request) return undefined
-    state.value = { status: 'failed' }
-    return false
+    if (current !== request) return
+    request = undefined
+    if (state.value.status === 'loading') state.value = { status: 'failed' }
+    if (checking) {
+      notice.value =
+        'Your change couldn’t be confirmed, and your postings couldn’t be loaded again to check it.'
+    }
+    checking = false
+    return
   }
+  if (current !== request) return
+  request = undefined
+  if (readAt !== answered() || mustWait()) return
+
+  if (checking) {
+    notice.value =
+      'Your change couldn’t be confirmed, so your postings were loaded again to show their current state.'
+  } else if (state.value.status === 'failed') {
+    notice.value = ''
+  }
+  checking = false
+  const focused = document.activeElement
+  state.value = { status: 'loaded', userId, postings }
+  await nextTick()
+  if (focused && !focused.isConnected) heading.value?.focus()
+}
+
+// Resets to loading first, so one account's postings are never shown while another's load.
+function loadPostings() {
+  state.value = { status: 'loading' }
+  void readPostings()
 }
 
 function updatePosting(id: string, update: (posting: OwnPosting) => OwnPosting) {
@@ -104,22 +151,19 @@ function showPosting(id: string) {
 }
 
 // Reading the postings again shows what was actually saved. The notice waits for the read, so it
-// says whether that worked; a read replaced by a newer one or another account sets none.
-async function reconcile() {
+// says whether that worked.
+function reconcile() {
   notice.value = ''
   heading.value?.focus()
-  const loaded = await loadPostings()
-  if (loaded === undefined) return
-  notice.value = loaded
-    ? 'Your change couldn’t be confirmed, so your postings were loaded again to show their current state.'
-    : 'Your change couldn’t be confirmed, and your postings couldn’t be loaded again to check it.'
+  checking = true
+  loadPostings()
 }
 
 // The retry button disappears while loading, so focus moves to the section heading.
 function retry() {
   notice.value = ''
   heading.value?.focus()
-  void loadPostings()
+  loadPostings()
 }
 
 // Also when another account signs in, for example in another tab.
@@ -127,13 +171,23 @@ watch(
   () => currentUser.value?.id,
   () => {
     notice.value = ''
-    void loadPostings()
+    checking = false
+    loadPostings()
   },
   { immediate: true },
 )
 
+watch([answered, changing], () => {
+  if (readAt !== answered() && !mustWait()) void readPostings()
+})
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible' && !mustWait()) void readPostings()
+}
+
 // Set by the editor when it returns here, and cleared so that reloading doesn't show it again.
 onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibilityChange)
   if (!history.state?.postingSaved) return
   history.replaceState({ ...history.state, postingSaved: undefined }, '')
   notice.value = 'Your changes were saved.'
@@ -141,6 +195,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   request?.abort()
   request = undefined
 })

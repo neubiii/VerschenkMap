@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, provide, ref, shallowRef, useTemplateRef, wa
 import { storeToRefs } from 'pinia'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { CheckIcon, RotateCwIcon } from '@lucide/vue'
+import { trackChange } from '@/accountChanges'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { focusPageHeading } from '@/components/layout/focusPageHeading'
 import { confirmLogOutKey } from '@/features/auth/auth'
@@ -121,7 +122,11 @@ async function save(newDisplayName?: string) {
   const ownRequest = request
   saving.value = true
   notice.value = saveError.value = ''
-  const outcome = await savePosting(current.userId, current.posting.id, sent, newDisplayName)
+  const outcome = await trackChange(
+    current.userId,
+    'postings',
+    savePosting(current.userId, current.posting.id, sent, newDisplayName),
+  )
   if (ownRequest !== request) return
 
   if (outcome.status === 'saved') {

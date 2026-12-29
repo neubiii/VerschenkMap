@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { LatLngLiteral } from 'leaflet'
+import { trackChange } from '@/accountChanges'
 import { useAuthStore } from '@/features/auth/authStore'
 import { createDraftItem, hasTitle, type DraftItem, type PhotoApproach } from './postingDraft'
 import {
@@ -105,21 +106,25 @@ export const usePostingStore = defineStore('posting', () => {
 
     setProgress('Publishing your posting…')
     finishPublishing(
-      await publishPosting(
-        {
-          location: pickupLocation.value,
-          pickupAddress: pickupAddress.value,
-          showDisplayName: showIdentity.value,
-          newDisplayName,
-          // Photos of the other approach stay in the draft but are never uploaded.
-          groupPhoto: isGroup ? groupPhoto.value : undefined,
-          items: items.value.map(({ title, description, photo }) => ({
-            title,
-            description,
-            photo: isGroup ? undefined : photo,
-          })),
-        },
-        setProgress,
+      await trackChange(
+        publisherId,
+        'postings',
+        publishPosting(
+          {
+            location: pickupLocation.value,
+            pickupAddress: pickupAddress.value,
+            showDisplayName: showIdentity.value,
+            newDisplayName,
+            // Photos of the other approach stay in the draft but are never uploaded.
+            groupPhoto: isGroup ? groupPhoto.value : undefined,
+            items: items.value.map(({ title, description, photo }) => ({
+              title,
+              description,
+              photo: isGroup ? undefined : photo,
+            })),
+          },
+          setProgress,
+        ),
       ),
       publisherId,
     )
@@ -129,7 +134,8 @@ export const usePostingStore = defineStore('posting', () => {
     const state = publishState.value
     if (state.status !== 'pending') return
     publishState.value = { status: 'busy', progress: 'Trying again to publish your posting…' }
-    finishPublishing(await retryPublishing(state.attempt), state.attempt.userId)
+    const { userId } = state.attempt
+    finishPublishing(await trackChange(userId, 'postings', retryPublishing(state.attempt)), userId)
   }
 
   // Stops waiting for the attempt; requests already sent can't be called back.

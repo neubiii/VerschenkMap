@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { MapPinIcon, PencilIcon, Trash2Icon, UserIcon } from '@lucide/vue'
+import { trackChange } from '@/accountChanges'
 import { itemCountText } from '@/features/discovery/postingText'
 import OwnPostingItem from './OwnPostingItem.vue'
 import {
@@ -9,7 +10,6 @@ import {
   type OwnPosting,
   type OwnPostingItem as Item,
 } from './ownPostings'
-import { recheckAfter } from './pendingReports'
 
 const props = defineProps<{
   // The account the posting belongs to, which every change is sent as.
@@ -95,7 +95,11 @@ async function withdraw() {
   if (mutating.value) return
   mutating.value = true
   withdrawing.value = true
-  const result = await recheckAfter(props.userId, withdrawPosting(props.userId, props.posting))
+  const result = await trackChange(
+    props.userId,
+    'postings',
+    withdrawPosting(props.userId, props.posting),
+  )
   if (result.status === 'withdrawn') emit('withdrawn', result.photosRemoved)
   else emit('unconfirmed')
 }

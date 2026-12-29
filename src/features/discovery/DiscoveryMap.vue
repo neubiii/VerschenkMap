@@ -14,6 +14,7 @@ import { storeToRefs } from 'pinia'
 import * as L from 'leaflet'
 import { PackageIcon, RotateCwIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
+import { answeredChanges, trackChange } from '@/accountChanges'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
 import { useAuthStore } from '@/features/auth/authStore'
 import { supabase } from '@/supabase'
@@ -37,6 +38,7 @@ import {
   removeSavedPosting,
   savePosting,
   type SaveChange,
+  type SaveOutcome,
   type SaveState,
 } from './savedPostings'
 import { unseenSaveAccount } from './unseenSave'
@@ -157,15 +159,17 @@ let discoveryCenter = L.latLng(DEVELOPMENT_CENTER)
 let markerSize = 0
 // The nearby_postings request in flight, aborted when a newer one starts or the map unmounts.
 let listingsRequest: AbortController | undefined
-// Items reported, or found no longer listed, since the current read started. A read that started
-// before a report was stored may still return its item, so they are removed from its results too.
-const unlistedItems = new Set<string>()
+// The account's changes answered when the latest read started; it may miss any answered since.
+let listingsReadAt = 0
 const trackReport = reportTracker()
 // The signed-in account's postings, whose details offer no report. Until they load, or if they
 // can't, the report is offered and report_collection refuses it.
 const ownPostings = shallowRef<{ userId: string; ids: Set<string> }>()
-// The signed-in account's saved postings. Confirmed changes win over `ids`, which may come from a
-// read that started before them.
+// Numbers the reads, so only the latest one is used. The account alone can't tell, as it may have
+// signed out and in again.
+let ownPostingsRead = 0
+let savedIdsRead = 0
+// The signed-in account's saved postings. Changes confirmed since the last read win over `ids`.
 type SavedIds = {
   userId: string
   status: 'loading' | 'unknown' | 'loaded'
@@ -223,11 +227,6 @@ function approximateLocation(position: L.LatLngLiteral) {
   return `About ${distance} ${from}`
 }
 
-function listedOnly(postings: Posting[]) {
-  if (!unlistedItems.size) return postings
-  return postings.flatMap((posting) => withoutItems(posting, unlistedItems) ?? [])
-}
-
 // The loaded postings by id. Markers read their posting here, since it loses items as they are
 // reported.
 const currentPostings = computed(() => {
@@ -245,7 +244,7 @@ const hoveredId = ref<string>()
 const hoveredPosting = computed(() => currentPostings.value.get(hoveredId.value ?? ''))
 
 // The posting whose details are open, as the account signed in when they were opened. Closes when
-// the account changes, its last item is reported or new results are read.
+// the account changes or the posting leaves the results.
 const selected = shallowRef<{ id: string; userId?: string }>()
 const selectedPosting = computed(() => {
   const selection = selected.value
@@ -308,21 +307,23 @@ function openDetails(id: string) {
   selected.value = { id, userId: currentUser.value?.id }
 }
 
-// Updates the results without reading them again, so the map, radius and search stay as they are;
-// the markers and the count follow from the results.
+// A reported item leaves the results at once; the markers and the count follow from them.
 async function sendReport(
   userId: string,
   postingId: string,
   item: ListingItem,
   sendThanks: boolean,
 ) {
-  const outcome = await reportCollection(userId, item.id, sendThanks)
-  if (removesItem(outcome)) {
-    unlistedItems.add(item.id)
-    const state = listings.value
-    if (state.status === 'loaded') {
-      listings.value = { status: 'loaded', postings: listedOnly(state.postings) }
-    }
+  const outcome = await trackChange(
+    userId,
+    'reports',
+    reportCollection(userId, item.id, sendThanks),
+  )
+  const state = listings.value
+  if (removesItem(outcome) && state.status === 'loaded') {
+    const reported = new Set([item.id])
+    const postings = state.postings.flatMap((posting) => withoutItems(posting, reported) ?? [])
+    listings.value = { status: 'loaded', postings }
   }
   await nextTick()
   // Open details show the outcome itself, and it is never shown to an account signed in since.
@@ -333,29 +334,38 @@ async function sendReport(
 }
 
 async function loadOwnPostings(userId: string | undefined) {
-  ownPostings.value = undefined
+  const read = ++ownPostingsRead
+  if (ownPostings.value?.userId !== userId) ownPostings.value = undefined
   if (!userId) return
   try {
     const ids = await fetchOwnPostingIds(userId)
-    if (currentUser.value?.id === userId) ownPostings.value = { userId, ids }
+    if (read === ownPostingsRead) ownPostings.value = { userId, ids }
   } catch {}
 }
 
 async function loadSavedIds(userId: string | undefined) {
-  savedIds.value = undefined
-  if (!userId) return
-  const account: SavedIds = shallowReactive({
-    userId,
-    status: 'loading',
-    ids: new Set<string>(),
-    changes: shallowReactive(new Map<string, boolean>()),
-  })
+  const read = ++savedIdsRead
+  if (!userId) {
+    savedIds.value = undefined
+    return
+  }
+  const account: SavedIds =
+    savedAccount(userId) ??
+    shallowReactive({
+      userId,
+      status: 'loading',
+      ids: new Set<string>(),
+      changes: shallowReactive(new Map<string, boolean>()),
+    })
   savedIds.value = account
   try {
-    account.ids = await fetchSavedPostingIds(userId)
+    const ids = await fetchSavedPostingIds(userId)
+    if (read !== savedIdsRead) return
+    account.ids = ids
     account.status = 'loaded'
+    account.changes.clear()
   } catch {
-    account.status = 'unknown'
+    if (read === savedIdsRead && account.status === 'loading') account.status = 'unknown'
   }
 }
 
@@ -372,18 +382,33 @@ function saveState(userId: string, postingId: string): SaveState {
   return (changed ?? account.ids.has(postingId)) ? 'saved' : 'unsaved'
 }
 
+async function sendSaveChange(
+  userId: string,
+  postingId: string,
+  save: boolean,
+): Promise<SaveOutcome> {
+  const change = (save ? savePosting : removeSavedPosting)(userId, postingId)
+  let outcome = await trackChange(userId, 'saved', change)
+  // Without a clear answer, it may have been stored all the same.
+  if (outcome.status === 'failed' && savedAccount(userId)) {
+    await loadSavedIds(userId)
+    if (saveState(userId, postingId) === (save ? 'saved' : 'unsaved')) {
+      outcome = { status: save ? 'saved' : 'removed' }
+    }
+  }
+  const account = savedAccount(userId)
+  if (outcome.status === 'saved') {
+    account?.changes.set(postingId, true)
+    // A late answer for an account signed out since never replaces the current one's dot.
+    if (currentUser.value?.id === userId) unseenSaveAccount.value = userId
+  }
+  if (outcome.status === 'removed') account?.changes.set(postingId, false)
+  return outcome
+}
+
 function changeSaved(userId: string, postingId: string, save: boolean) {
   const key = `${userId}/${postingId}`
-  const outcome = (save ? savePosting : removeSavedPosting)(userId, postingId).then((answer) => {
-    const account = savedAccount(userId)
-    if (answer.status === 'saved') {
-      account?.changes.set(postingId, true)
-      // A late answer for an account signed out since never replaces the current one's dot.
-      if (currentUser.value?.id === userId) unseenSaveAccount.value = userId
-    }
-    if (answer.status === 'removed') account?.changes.set(postingId, false)
-    return answer
-  })
+  const outcome = sendSaveChange(userId, postingId, save)
   const pending = { save, outcome }
   pendingSaves.set(key, pending)
   void outcome.finally(() => {
@@ -466,41 +491,60 @@ function showMatchingMarkers(matching: Posting[]) {
   }
 }
 
-// Markers of the previous area are removed at once, so the map and the count never show postings
-// from a different area or radius than the one requested.
-async function showListings() {
-  if (!listingMarkers) return
-  closeHoverCard()
-  listingMarkers.clearLayers()
-  markers = new Map()
-  listingsRequest?.abort()
-  listingsRequest = undefined
-  reportNotice.value = ''
-  unlistedItems.clear()
-  if (!supabase) return
+const answeredListingChanges = () => answeredChanges(currentUser.value?.id, 'reports', 'postings')
 
+// Keeps the current results until the new ones arrive, and if they can't be read. Postings listed
+// in both keep their marker, and so its focus.
+async function readListings() {
+  listingsRequest?.abort()
   const request = new AbortController()
   listingsRequest = request
-  listings.value = { status: 'loading' }
+  listingsReadAt = answeredListingChanges()
   let postings: Posting[]
   try {
     postings = await fetchNearbyPostings(discoveryCenter, radius.value, request.signal)
   } catch {
-    if (request === listingsRequest) listings.value = { status: 'failed' }
+    if (request === listingsRequest && listings.value.status === 'loading') {
+      listings.value = { status: 'failed' }
+    }
     return
   }
-  // A newer area or radius, or unmounting, replaced this request.
+  // A newer read or unmounting replaced this request, or a change answered since will.
   if (request !== listingsRequest || !listingMarkers) return
+  if (listingsReadAt !== answeredListingChanges()) return
   listingsRequest = undefined
-  postings = listedOnly(postings)
-  markers = new Map(postings.map((posting) => [posting.id, listingMarker(posting)]))
+  const previous = markers
+  markers = new Map(
+    postings.map((posting) => [
+      posting.id,
+      previous.get(posting.id)?.setLatLng(posting.position) ?? listingMarker(posting),
+    ]),
+  )
+  for (const [id, marker] of previous) {
+    if (markers.has(id)) continue
+    if (hoveredId.value === id) closeHoverCard()
+    listingMarkers.removeLayer(marker)
+  }
   listings.value = { status: 'loaded', postings }
+}
+
+// Markers of the previous area are removed at once, so the map and the count never show postings
+// from a different area or radius than the one requested.
+function showListings() {
+  if (!listingMarkers) return
+  closeHoverCard()
+  listingMarkers.clearLayers()
+  markers = new Map()
+  reportNotice.value = ''
+  if (!supabase) return
+  listings.value = { status: 'loading' }
+  void readListings()
 }
 
 // The button disappears while loading, so focus moves to the map, where the results appear.
 function retryListings() {
   container.value?.focus({ preventScroll: true })
-  void showListings()
+  showListings()
 }
 
 // Runs only for a new location or radius, never after the user pans or zooms, so manual
@@ -511,7 +555,7 @@ function setDiscoveryArea(center: L.LatLng) {
   const ring = circleRing(center, radius.value)
   outsideShade.setLatLngs([WORLD, ring])
   discoveryCircle.setLatLngs(ring)
-  void showListings()
+  showListings()
   fittingArea = true
   map.fitBounds(center.toBounds(radius.value * 2), { padding: FIT_PADDING })
 }
@@ -551,13 +595,25 @@ watch(matchingPostings, showMatchingMarkers)
 
 watch(
   () => currentUser.value?.id,
-  (userId) => {
-    reportNotice.value = ''
-    void loadOwnPostings(userId)
-    void loadSavedIds(userId)
-  },
+  () => (reportNotice.value = ''),
+)
+
+watch(
+  [() => currentUser.value?.id, () => answeredChanges(currentUser.value?.id, 'postings')],
+  ([userId]) => loadOwnPostings(userId),
   { immediate: true },
 )
+
+watch(
+  [() => currentUser.value?.id, () => answeredChanges(currentUser.value?.id, 'saved')],
+  ([userId]) => loadSavedIds(userId),
+  { immediate: true },
+)
+
+// Not while details are open: an unconfirmed report in them can still be sent again.
+watch([answeredListingChanges, () => !!selectedPosting.value], ([count, open]) => {
+  if (listingMarkers && !open && listingsReadAt !== count) void readListings()
+})
 
 // Focus returns to the marker, or to the map if the posting is gone from it.
 watch(

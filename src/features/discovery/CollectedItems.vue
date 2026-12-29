@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { MapIcon, PackageIcon, RotateCwIcon } from '@lucide/vue'
+import { answeredChanges } from '@/accountChanges'
 import { useAuthStore } from '@/features/auth/authStore'
 import { fetchCollectedItems, type CollectedItemsState } from './collectedItems'
 
@@ -26,11 +27,10 @@ const statusMessage = computed(() => {
 
 watch(state, (current) => emit('state', current))
 
-// Resets to loading first, so one account's items are never shown while another's load.
-async function load() {
+// Keeps what is shown until the items arrive, and if they can't be read.
+async function read() {
   request?.abort()
   request = undefined
-  state.value = { status: 'loading' }
   const userId = currentUser.value?.id
   if (!userId) return
 
@@ -40,17 +40,30 @@ async function load() {
     const collected = await fetchCollectedItems(userId, current.signal)
     if (current === request) state.value = { status: 'loaded', userId, ...collected }
   } catch {
-    if (current === request) state.value = { status: 'failed' }
+    if (current === request && state.value.status === 'loading') state.value = { status: 'failed' }
   }
+}
+
+// Resets to loading first, so one account's items are never shown while another's load.
+function load() {
+  state.value = { status: 'loading' }
+  void read()
 }
 
 // The retry button disappears while loading, so focus moves to the heading.
 function retry() {
   heading.value?.focus()
-  void load()
+  load()
 }
 
-watch(() => currentUser.value?.id, load, { immediate: true })
+watch(
+  [() => currentUser.value?.id, () => answeredChanges(currentUser.value?.id, 'reports')],
+  ([userId], [before]) => {
+    if (userId && userId === before) void read()
+    else load()
+  },
+  { immediate: true },
+)
 
 onBeforeUnmount(() => {
   request?.abort()
