@@ -57,7 +57,10 @@ function retry() {
 }
 
 watch(
-  [() => currentUser.value?.id, () => answeredChanges(currentUser.value?.id, 'reports')],
+  [
+    () => currentUser.value?.id,
+    () => answeredChanges(currentUser.value?.id, 'reports', 'postings'),
+  ],
   ([userId], [before]) => {
     if (userId && userId === before) void read()
     else load()

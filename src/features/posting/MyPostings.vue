@@ -5,13 +5,14 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  shallowReactive,
   shallowRef,
   useTemplateRef,
   watch,
 } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ArrowDownIcon, PackageIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
-import { answeredChanges, hasPendingChanges } from '@/accountChanges'
+import { answeredChanges } from '@/accountChanges'
 import { useAuthStore } from '@/features/auth/authStore'
 import OwnPostingCard from './OwnPostingCard.vue'
 import {
@@ -28,13 +29,17 @@ const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const state = shallowRef<OwnPostingsState>({ status: 'loading' })
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-// The outcome of an edit, a withdrawal or an unconfirmed change.
+// The outcome of an edit or a withdrawal.
 const notice = ref('')
+// The check of a change that couldn't be confirmed. Separate, since it can overlap other outcomes.
+const checkNotice = ref('')
+// The postings whose cards are saving a change.
+const changing = shallowReactive(new Set<string>())
 // The request in flight, aborted when a newer one starts or this section unmounts.
 let request: AbortController | undefined
 // The changes answered when the latest read started; it may miss any answered since.
 let readAt = 0
-// Whether the read in flight checks a change that couldn't be confirmed.
+// Whether a change that couldn't be confirmed still needs a successful read to check it.
 let checking = false
 
 const statusMessage = computed(() => {
@@ -67,13 +72,22 @@ watch(state, (current) => {
   )
 })
 
-const answered = () => answeredChanges(currentUser.value?.id, 'postings')
-const changing = () => hasPendingChanges(currentUser.value?.id, 'postings')
+const answered = () => answeredChanges(currentUser.value?.id, 'postings', 'reports')
 
-// Shown cards aren't replaced while a change is being saved: a posting being withdrawn could be gone
+// Shown cards aren't replaced while one is saving a change: a posting being withdrawn could be gone
 // before its card reports the outcome. The change's answer starts a new read.
 function mustWait() {
-  return state.value.status === 'loaded' && changing()
+  return changing.size > 0
+}
+
+// A new change replaces earlier outcomes, but not those of changes it overlaps.
+function setChanging(id: string, active: boolean) {
+  if (!active) {
+    changing.delete(id)
+    return
+  }
+  if (!mustWait() && !checking) notice.value = checkNotice.value = ''
+  changing.add(id)
 }
 
 // Keeps what is shown until the postings arrive, and if they can't be read.
@@ -93,11 +107,10 @@ async function readPostings() {
     if (current !== request) return
     request = undefined
     if (state.value.status === 'loading') state.value = { status: 'failed' }
-    if (checking) {
-      notice.value =
-        'Your change couldn’t be confirmed, and your postings couldn’t be loaded again to check it.'
+    if (checking && !mustWait()) {
+      checkNotice.value =
+        'Your change couldn’t be confirmed, and your postings couldn’t be loaded again to check it. What you see may be out of date. Trying the change again is safe.'
     }
-    checking = false
     return
   }
   if (current !== request) return
@@ -105,10 +118,8 @@ async function readPostings() {
   if (readAt !== answered() || mustWait()) return
 
   if (checking) {
-    notice.value =
+    checkNotice.value =
       'Your change couldn’t be confirmed, so your postings were loaded again to show their current state.'
-  } else if (state.value.status === 'failed') {
-    notice.value = ''
   }
   checking = false
   const focused = document.activeElement
@@ -120,6 +131,9 @@ async function readPostings() {
 // Resets to loading first, so one account's postings are never shown while another's load.
 function loadPostings() {
   state.value = { status: 'loading' }
+  changing.clear()
+  checking = false
+  notice.value = checkNotice.value = ''
   void readPostings()
 }
 
@@ -137,9 +151,10 @@ function removePosting(id: string, photosRemoved: boolean) {
   const current = state.value
   if (current.status !== 'loaded') return
   state.value = { ...current, postings: current.postings.filter((posting) => posting.id !== id) }
-  notice.value = photosRemoved
+  const outcome = photosRemoved
     ? 'Posting withdrawn.'
     : 'Posting withdrawn. Its photos couldn’t be deleted, so they may stay reachable at their old links.'
+  notice.value = [notice.value, outcome].filter(Boolean).join(' ')
   heading.value?.focus()
 }
 
@@ -150,34 +165,25 @@ function showPosting(id: string) {
   title?.closest('article')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
 }
 
-// Reading the postings again shows what was actually saved. The notice waits for the read, so it
-// says whether that worked.
+// Reading the postings again shows what was actually saved. The cards stay, since others may still be
+// saving; the read then starts once they are done.
 function reconcile() {
-  notice.value = ''
+  checkNotice.value = 'Your change couldn’t be confirmed. Checking your postings…'
   heading.value?.focus()
   checking = true
-  loadPostings()
+  if (!mustWait()) void readPostings()
 }
 
 // The retry button disappears while loading, so focus moves to the section heading.
 function retry() {
-  notice.value = ''
   heading.value?.focus()
   loadPostings()
 }
 
 // Also when another account signs in, for example in another tab.
-watch(
-  () => currentUser.value?.id,
-  () => {
-    notice.value = ''
-    checking = false
-    loadPostings()
-  },
-  { immediate: true },
-)
+watch(() => currentUser.value?.id, loadPostings, { immediate: true })
 
-watch([answered, changing], () => {
+watch([answered, () => changing.size], () => {
   if (readAt !== answered() && !mustWait()) void readPostings()
 })
 
@@ -209,6 +215,7 @@ onBeforeUnmount(() => {
     <div class="postings-status">
       <p class="hint" role="status">{{ statusMessage }}</p>
       <p :class="{ notice }" role="status">{{ notice }}</p>
+      <p :class="{ notice: checkNotice }" role="status">{{ checkNotice }}</p>
     </div>
 
     <section v-if="reported.length" class="reports" aria-labelledby="reports-heading">
@@ -256,6 +263,7 @@ onBeforeUnmount(() => {
         :key="posting.id"
         :user-id="state.userId"
         :posting="posting"
+        @saving="setChanging(posting.id, $event)"
         @updated="updatePosting(posting.id, $event)"
         @withdrawn="removePosting(posting.id, $event)"
         @unconfirmed="reconcile"

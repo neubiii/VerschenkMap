@@ -159,7 +159,7 @@ let discoveryCenter = L.latLng(DEVELOPMENT_CENTER)
 let markerSize = 0
 // The nearby_postings request in flight, aborted when a newer one starts or the map unmounts.
 let listingsRequest: AbortController | undefined
-// The account's changes answered when the latest read started; it may miss any answered since.
+// The changes answered when the latest read started; it may miss any answered since.
 let listingsReadAt = 0
 const trackReport = reportTracker()
 // The signed-in account's postings, whose details offer no report. Until they load, or if they

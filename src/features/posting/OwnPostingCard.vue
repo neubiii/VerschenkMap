@@ -21,6 +21,8 @@ const emit = defineEmits<{
   // Applied to the newest data of the posting, so a saved change never restores older values.
   updated: [update: (posting: OwnPosting) => OwnPosting]
   withdrawn: [photosRemoved: boolean]
+  // Whether a change to this posting is being saved. Ends before its outcome is emitted.
+  saving: [active: boolean]
   // A change whose outcome isn't known; the postings must be read again.
   unconfirmed: []
 }>()
@@ -90,16 +92,22 @@ async function keepPosting() {
   withdrawButton.value?.focus()
 }
 
-// The card is removed after either outcome, so `withdrawing` and `mutating` stay set.
+function setSaving(active: boolean) {
+  mutating.value = active
+  emit('saving', active)
+}
+
 async function withdraw() {
   if (mutating.value) return
-  mutating.value = true
+  setSaving(true)
   withdrawing.value = true
   const result = await trackChange(
     props.userId,
     'postings',
     withdrawPosting(props.userId, props.posting),
   )
+  withdrawing.value = false
+  setSaving(false)
   if (result.status === 'withdrawn') emit('withdrawn', result.photosRemoved)
   else emit('unconfirmed')
 }
@@ -137,7 +145,7 @@ async function withdraw() {
         :user-id="userId"
         :item="item"
         :locked="mutating"
-        @saving="mutating = $event"
+        @saving="setSaving"
         @taken="showTaken(item)"
         @dismissed="showDismissed(item)"
         @unconfirmed="emit('unconfirmed')"

@@ -170,33 +170,50 @@ export async function dismissCollectionReport(userId: string, reportId: string) 
 export type WithdrawResult =
   { status: 'withdrawn'; photosRemoved: boolean } | { status: 'unconfirmed' }
 
+// Reads exactly this posting as its owner, who can always see it while it exists. Only a successful
+// read that finds nothing shows that it is gone.
+async function isGone(userId: string, postingId: string) {
+  try {
+    const { data, error } = await accountClient(userId)
+      .from('postings')
+      .select('id')
+      .eq('id', postingId)
+      .eq('owner_id', userId)
+    return !error && data.length === 0
+  } catch {
+    return false
+  }
+}
+
 // Deleting the posting also deletes its items and photo references, which until then keep its
-// photos from being deleted. So photos are deleted only once the posting's deletion is confirmed;
-// when it isn't, they are kept, since the posting may still exist and show them.
+// photos from being deleted. So photos are deleted only once the posting is known to be gone; when it
+// isn't, they are kept, since the posting may still exist and show them.
 export async function withdrawPosting(
   userId: string,
   posting: OwnPosting,
 ): Promise<WithdrawResult> {
+  let deleted = false
   try {
     const { data, error } = await accountClient(userId)
       .from('postings')
       .delete()
       .eq('id', posting.id)
       .select('id')
-    if (error || data.length !== 1) return { status: 'unconfirmed' }
+    deleted = !error && data.length === 1
   } catch {
-    return { status: 'unconfirmed' }
+    // No answer, so the posting may be gone all the same.
   }
+  if (!deleted && !(await isGone(userId, posting.id))) return { status: 'unconfirmed' }
   if (!posting.photoPaths.length) return { status: 'withdrawn', photosRemoved: true }
 
   try {
     const { data, error } = await accountClient(userId)
       .storage.from(PHOTO_BUCKET)
       .remove(posting.photoPaths)
-    return {
-      status: 'withdrawn',
-      photosRemoved: !error && data.length === posting.photoPaths.length,
-    }
+    // The answer lists only photos deleted now. After a withdrawal found by the check, perhaps made
+    // in another tab, missing ones were deleted before.
+    const photosRemoved = !error && (!deleted || data.length === posting.photoPaths.length)
+    return { status: 'withdrawn', photosRemoved }
   } catch {
     return { status: 'withdrawn', photosRemoved: false }
   }

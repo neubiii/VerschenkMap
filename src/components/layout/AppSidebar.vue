@@ -35,7 +35,10 @@ function onVisibilityChange() {
 }
 
 watch(
-  [() => currentUser.value?.id, () => answeredChanges(currentUser.value?.id, 'postings')],
+  [
+    () => currentUser.value?.id,
+    () => answeredChanges(currentUser.value?.id, 'postings', 'reports'),
+  ],
   refreshReports,
   { immediate: true },
 )
