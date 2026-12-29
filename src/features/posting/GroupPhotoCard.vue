@@ -29,7 +29,6 @@ const cancelButton = useTemplateRef<HTMLButtonElement>('cancelButton')
 const request = shallowRef<AbortController>()
 const status = ref('')
 const error = ref('')
-// Suggestions for this photo filled the draft, so there is nothing left to suggest.
 const added = ref(false)
 let longWait: ReturnType<typeof setTimeout> | undefined
 
@@ -70,7 +69,6 @@ watch(
 
 onUnmounted(abortRequest)
 
-// The cancel button goes away with the overlay.
 async function returnFocus() {
   await nextTick()
   if (!document.activeElement || document.activeElement === document.body) {
@@ -257,7 +255,6 @@ async function suggest() {
   cursor: not-allowed;
 }
 
-/* Covers the card, so the photo and its controls can't change while it is analysed. */
 .progress {
   position: absolute;
   inset: 0;

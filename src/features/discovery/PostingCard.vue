@@ -6,13 +6,11 @@ import { itemCountText, itemNames, postingAge } from './postingText'
 
 defineProps<{
   posting: Posting
-  // Where it is: the approximate distance on the map, the pickup address in Saved items.
   place?: string
   photoUrl?: string
 }>()
 
 const emit = defineEmits<{
-  // With the button, for returning focus to it.
   open: [opener: HTMLElement]
 }>()
 
@@ -121,7 +119,6 @@ function open(event: MouseEvent) {
   color: var(--color-muted);
 }
 
-/* Above the button's stretched hit area. */
 .corner {
   position: relative;
   z-index: 1;
@@ -173,7 +170,6 @@ function open(event: MouseEvent) {
   border-radius: var(--radius-control);
 }
 
-/* The posting's marker on the map. */
 .thumb-icon {
   display: grid;
   place-items: center;
@@ -199,7 +195,6 @@ function open(event: MouseEvent) {
   padding-inline: 1rem;
 }
 
-/* The whole card opens the details. Scaling the button would shrink that area to it. */
 .view::after {
   position: absolute;
   inset: 0;

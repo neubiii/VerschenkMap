@@ -8,12 +8,9 @@ import LogOutButton from './LogOutButton.vue'
 import { fetchDisplayName } from './profile'
 
 const props = defineProps<{
-  // Undefined until they are loaded.
   postings?: OwnPosting[]
-  // More than `postings` when the API doesn't return all of them.
   postingTotal?: number
   postingsFailed: boolean
-  // Undefined until it is loaded.
   collectedCount?: number
   collectedFailed: boolean
 }>()
@@ -195,7 +192,6 @@ const story = computed(() => {
   letter-spacing: -0.02em;
 }
 
-/* From 48rem up it is in the sidebar. */
 .log-out {
   margin-left: -0.625rem;
 }

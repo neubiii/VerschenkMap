@@ -42,7 +42,7 @@ function isTimeout(error: unknown) {
   return error instanceof Error && error.name === 'TimeoutError'
 }
 
-// For the log. Never the error itself: for a malformed credential, fetch's message repeats it.
+// Never the error itself: for a malformed credential, fetch's message repeats it.
 function failureReason(error: unknown) {
   if (!(error instanceof Error)) return 'unknown'
   return isRecord(error.cause) && typeof error.cause.code === 'string'
@@ -50,7 +50,6 @@ function failureReason(error: unknown) {
     : error.name
 }
 
-// Each stage below throws once the browser has disconnected, so nothing further starts.
 async function verifiedUser(
   supabaseUrl: string,
   publishableKey: string,
@@ -78,8 +77,7 @@ async function verifiedUser(
   return { id: user.id }
 }
 
-// As the caller, so the database counts for auth.uid(). Only a confirmed count admits the analysis.
-// Cancelling stops waiting for the count, but may not undo it.
+// As the caller, so the database counts for auth.uid(). Cancelling may not undo the count.
 async function consumeAnalysis(
   supabaseUrl: string,
   publishableKey: string,
@@ -112,7 +110,6 @@ async function consumeAnalysis(
   return 'unavailable'
 }
 
-// Stops reading at the limit, so an oversized upload is never buffered whole.
 async function readImage(request: Request) {
   if (Number(request.headers.get('content-length')) > AI_MAX_REQUEST_BYTES) return 'too_large'
   const chunks: Uint8Array[] = []
@@ -150,8 +147,7 @@ async function readImage(request: Request) {
   return Buffer.concat(chunks)
 }
 
-// Recognizes the format, whatever Content-Type was declared. It doesn't show that the image is
-// intact or harmless; nothing here decodes it.
+// Whatever Content-Type was declared. It doesn't show that the image is intact or harmless.
 function imageType(bytes: Uint8Array) {
   const has = (signature: number[], offset = 0) =>
     signature.every((byte, index) => bytes[offset + index] === byte)
@@ -172,7 +168,6 @@ function providerErrorCodes(body: unknown) {
   return body.errors.flatMap((error) => (isRecord(error) ? [Number(error.code)] : []))
 }
 
-// Only the answer's content is read, never any reasoning field.
 function modelOutput(body: unknown): unknown {
   const choice = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : undefined
   const content = isRecord(choice) && isRecord(choice.message) ? choice.message.content : undefined
@@ -247,7 +242,6 @@ async function recognizeItems(
   try {
     body = await response.json()
   } catch (error) {
-    // An answer that isn't JSON is judged by its status below.
     if (!(error instanceof SyntaxError)) return unanswered(error, cancelled)
   }
 

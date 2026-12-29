@@ -22,12 +22,10 @@ const emit = defineEmits<{ next: []; back: [] }>()
 const items = defineModel<DraftItem[]>('items', { required: true })
 const groupPhoto = defineModel<File>('groupPhoto')
 
-// Suggestions never replace anything entered, including photos kept from the other approach.
 const draftIsEmpty = computed(() =>
   items.value.every((item) => !item.title.trim() && !item.description.trim() && !item.photo),
 )
 
-// Missing titles are only flagged after trying to continue, not while the user is still typing.
 const triedNext = ref(false)
 
 const cardId = (item: DraftItem) => `item-${item.id}`
@@ -48,8 +46,6 @@ async function addItem() {
   focusTitle(item)
 }
 
-// The removed item's button disappears, so focus moves to the item now in its place, or to the
-// new last item.
 async function removeItem(index: number) {
   items.value = items.value.filter((_, i) => i !== index)
   await nextTick()
@@ -66,7 +62,6 @@ async function applySuggestions(suggestions: ItemSuggestion[], photo: File) {
   await nextTick()
   const [first] = items.value
   const card = first && document.getElementById(cardId(first))
-  // Focus went with the cancel button, unless it was moved elsewhere meanwhile.
   if (!document.activeElement || document.activeElement === document.body) {
     card?.focus({ preventScroll: true })
   }
@@ -85,8 +80,6 @@ function next() {
 </script>
 
 <template>
-  <!-- novalidate: required titles are checked in next(), which also rejects whitespace-only
-    titles and shows the error next to the field. -->
   <form class="posting-form" novalidate @submit.prevent="next">
     <p class="hint">List each object as its own item. Photos are optional.</p>
 
@@ -223,7 +216,6 @@ function next() {
   }
 }
 
-/* Out of the layout at once, so the other cards move straight to their new places. */
 .card-leave-active {
   display: none;
 }

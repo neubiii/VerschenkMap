@@ -37,7 +37,6 @@ import {
 } from './savedPostings'
 import { unseenSaveAccount } from './unseenSave'
 
-// `userId` is the account the entries belong to; removals and reports are sent as that account.
 type SavedState =
   | { status: 'loading' }
   | { status: 'failed' }
@@ -48,23 +47,17 @@ const router = useRouter()
 const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const state = shallowRef<SavedState>({ status: 'loading' })
-// Outcomes whose card or dialog is gone: removals, and reports answered after their dialog closed.
 const notice = ref('')
-// Removals in flight, by account and posting.
 const removing = reactive(new Set<string>())
 const removalErrors = reactive(new Map<string, string>())
 const selectedId = ref<string>()
-// The card button that opened the dialog, focused again when it closes if it still exists.
 let opener: HTMLElement | undefined
-// The read in flight, aborted when a newer one starts or this page unmounts.
 let request: AbortController | undefined
-// The changes answered when the latest read started; it may miss any answered since.
 let readAt = 0
 const trackReport = reportTracker()
 
 const statusMessage = computed(() => {
   const current = state.value
-  // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your saved items…' : ''
   const { entries, total } = current
@@ -99,7 +92,6 @@ function withoutItem(entries: SavedPosting[], itemId: string) {
 
 const answered = () => answeredChanges(currentUser.value?.id, 'saved', 'reports', 'postings')
 
-// Keeps what is shown until the entries arrive, and if they can't be read.
 async function readSaved() {
   request?.abort()
   request = undefined
@@ -125,22 +117,18 @@ async function readSaved() {
   if (focused && !focused.isConnected) focusPageHeading(heading.value)
 }
 
-// Resets to loading first, so one account's saved items are never shown while another's load.
 function loadSaved() {
   state.value = { status: 'loading' }
   removalErrors.clear()
   void readSaved()
 }
 
-// The retry button disappears while loading, so focus moves to the heading.
 function retry() {
   notice.value = ''
   focusPageHeading(heading.value)
   loadSaved()
 }
 
-// A reported item leaves its posting at once; a posting left without items becomes unavailable,
-// which also closes its dialog.
 function reportItem(userId: string, postingId: string): ReportItem {
   return trackReport(userId, async (item, sendThanks) => {
     const outcome = await trackChange(
@@ -153,7 +141,6 @@ function reportItem(userId: string, postingId: string): ReportItem {
       state.value = { ...current, entries: withoutItem(current.entries, item.id) }
     }
     await nextTick()
-    // An open dialog shows the outcome itself, and it is never shown to an account signed in since.
     if (selectedId.value !== postingId && currentUser.value?.id === userId) {
       notice.value = reportMessage(outcome, item, sendThanks)
     }
@@ -173,8 +160,6 @@ function removalError(outcome: SaveOutcome) {
     : 'It couldn’t be removed. Trying again is safe.'
 }
 
-// The card is removed only once the removal is confirmed. Removing is idempotent, so a retry after
-// an unclear answer is safe.
 async function remove(userId: string, entry: SavedPosting) {
   const key = accountKey(userId, entry.id)
   if (removing.has(key)) return
@@ -188,13 +173,11 @@ async function remove(userId: string, entry: SavedPosting) {
     removalErrors.set(entry.id, removalError(outcome))
     return
   }
-  // Focus on the card would be lost with it; closing the dialog moves focus itself.
   const hadFocus = Boolean(document.activeElement?.closest(`[data-saved="${entry.id}"]`))
-  state.value = {
-    ...current,
-    entries: current.entries.filter(({ id }) => id !== entry.id),
-    total: current.total - 1,
-  }
+  const entries = current.entries.filter(({ id }) => id !== entry.id)
+  // A refresh may already have left it out of both.
+  const total = current.total - (current.entries.length - entries.length)
+  state.value = { ...current, entries, total }
   notice.value =
     entry.status === 'listed'
       ? `Removed “${postingTitle(entry.posting)}” from your Saved items.`
@@ -202,8 +185,6 @@ async function remove(userId: string, entry: SavedPosting) {
   if (hadFocus) focusPageHeading(heading.value)
 }
 
-// The dialog goes away with its entry: closed, removed, no longer listed, or the list reloading.
-// After rendering, when it is known whether the card that opened it still exists.
 watch(
   selectedEntry,
   (entry) => {
@@ -216,7 +197,6 @@ watch(
   { flush: 'post' },
 )
 
-// Also when another account signs in, for example in another tab.
 watch(
   () => currentUser.value?.id,
   (userId) => {
@@ -233,7 +213,6 @@ watch([answered, () => !!selectedEntry.value], ([count, open]) => {
   if (!open && readAt !== count) void readSaved()
 })
 
-// Covers signing out here or in another tab, and a session that can no longer be refreshed.
 watch(currentUser, (user) => {
   if (!user) router.replace({ name: 'sign-in', query: { redirect: route.path } })
 })
@@ -280,7 +259,6 @@ onBeforeUnmount(() => {
       </div>
 
       <ol v-else class="saved-list">
-        <!-- While its dialog is open, the dialog shows the removal error instead. -->
         <SavedPostingCard
           v-for="entry in state.entries"
           :key="entry.id"

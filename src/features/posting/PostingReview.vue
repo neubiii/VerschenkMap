@@ -5,25 +5,21 @@ import type { LatLngLiteral } from 'leaflet'
 import { ArrowLeftIcon, PencilIcon } from '@lucide/vue'
 import { DISPLAY_NAME_MAX_LENGTH, fetchDisplayName } from '@/features/auth/profile'
 import { useAuthStore } from '@/features/auth/authStore'
+import { itemCountText } from '@/features/discovery/postingText'
 import TabList from '@/components/TabList.vue'
 import PhotoPreview from './PhotoPreview.vue'
 import { formatCoordinates, type PhotoApproach } from './postingDraft'
 
 const props = defineProps<{
-  // Undefined for a published posting without photos.
   approach?: PhotoApproach
   items: ReviewItem[]
   groupPhoto?: File | string
   pickupLocation: LatLngLiteral
   pickupAddress: string
   showIdentity: boolean
-  // Published photos can't be changed.
   photosReadonly?: boolean
-  // Sending is under way.
   busy: boolean
-  // The posting can't be edited now.
   locked: boolean
-  // Completes "when you …".
   submitVerb: 'publish' | 'save'
 }>()
 
@@ -31,16 +27,12 @@ const emit = defineEmits<{
   edit: []
   editLocation: []
   back: []
-  // With a name only when the account has no profile yet.
   submit: [newDisplayName?: string]
 }>()
 
 defineSlots<{
-  // Beside the back button.
   exit?: () => unknown
-  // The button that sends the posting. `submit` checks the display name first.
   action: (props: { submit: () => void; nameReady: boolean }) => unknown
-  // The outcome, below the buttons.
   default?: () => unknown
 }>()
 
@@ -59,7 +51,6 @@ const { currentUser } = storeToRefs(useAuthStore())
 
 const profile = ref<ProfileState>({ status: 'loading' })
 const newDisplayName = ref('')
-// The name field is flagged only after trying to send, not while the user is still typing.
 const triedSubmit = ref(false)
 let profileRequest: object | undefined
 
@@ -71,11 +62,7 @@ const tabs = computed(() => [
   { id: 'items' as const, label: 'Items' },
   ...(props.approach === 'group' ? [{ id: 'photo' as const, label: 'Group photo' }] : []),
 ])
-const itemCount = computed(
-  () => `${props.items.length} ${props.items.length === 1 ? 'item' : 'items'}`,
-)
 
-// Also after a failed load, when `submit` leads to loading the name again.
 const nameReady = computed(() => !props.showIdentity || profile.value.status !== 'loading')
 const needsDisplayName = computed(
   () =>
@@ -87,7 +74,6 @@ const displayNameError = computed(() =>
     : '',
 )
 
-// What stops sending, repeated beside the button while its tab isn't open.
 const nameProblem = computed(() =>
   props.showIdentity && currentUser.value && profile.value.status === 'failed'
     ? 'Your display name couldn’t be loaded.'
@@ -115,11 +101,8 @@ async function loadProfile() {
   }
 }
 
-// Also when another account signs in, for example in another tab.
 watch(() => currentUser.value?.id, loadProfile, { immediate: true })
 
-// The profile may exist now, created by the attempt that didn't finish or elsewhere. Loading it
-// shows its name instead of the field, so the next attempt doesn't try to create it again.
 watch(
   () => props.busy,
   (busy) => {
@@ -149,7 +132,7 @@ function submit() {
 
 <template>
   <div class="review">
-    <!-- Below the steps in the page header. Deferred, as the header can mount together with this. -->
+    <!-- Deferred, as the header can mount together with this. -->
     <Teleport defer to=".page-bar">
       <TabList v-model="tab" :tabs="tabs" label="Review your posting" name="review" />
     </Teleport>
@@ -246,7 +229,7 @@ function submit() {
 
       <section v-else-if="tab === 'items'" aria-labelledby="review-items-heading">
         <div class="review-head">
-          <h2 id="review-items-heading" class="panel-title">{{ itemCount }}</h2>
+          <h2 id="review-items-heading" class="panel-title">{{ itemCountText({ items }) }}</h2>
           <button
             class="button"
             type="button"
@@ -259,7 +242,6 @@ function submit() {
         </div>
         <ol class="item-grid review-items">
           <li v-for="(item, index) in items" :key="item.id" class="item-card">
-            <!-- In the group approach every item is in the group photo. -->
             <PhotoPreview
               v-if="approach === 'individual'"
               class="review-photo"
@@ -286,7 +268,7 @@ function submit() {
       <section v-else class="panel" aria-labelledby="review-photo-heading">
         <div class="review-head">
           <h2 id="review-photo-heading" class="panel-title">
-            {{ groupPhoto ? `${itemCount} in this photo` : 'No group photo added' }}
+            {{ groupPhoto ? `${itemCountText({ items })} in this photo` : 'No group photo added' }}
           </h2>
           <button
             v-if="!photosReadonly"
@@ -384,7 +366,6 @@ function submit() {
   overflow-wrap: anywhere;
 }
 
-/* Keeps the line breaks the poster typed. */
 .review-item-description {
   margin: 0.125rem 0 0;
   white-space: pre-line;

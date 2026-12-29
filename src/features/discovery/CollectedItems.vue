@@ -17,7 +17,6 @@ let request: AbortController | undefined
 
 const statusMessage = computed(() => {
   const current = state.value
-  // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your collected items…' : ''
   const { items, total } = current
@@ -28,7 +27,6 @@ const statusMessage = computed(() => {
 
 watch(state, (current) => emit('state', current))
 
-// Keeps what is shown until the items arrive, and if they can't be read.
 async function read() {
   request?.abort()
   request = undefined
@@ -45,13 +43,11 @@ async function read() {
   }
 }
 
-// Resets to loading first, so one account's items are never shown while another's load.
 function load() {
   state.value = { status: 'loading' }
   void read()
 }
 
-// The retry button disappears while loading, so focus moves to the heading.
 function retry() {
   heading.value?.focus()
   load()
@@ -190,7 +186,6 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-/* Keeps the line breaks the poster typed. */
 .description {
   margin: 0.25rem 0 0;
   font-size: 0.9375rem;

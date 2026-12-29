@@ -5,7 +5,6 @@ import PhotoPreview from './PhotoPreview.vue'
 import { isAcceptedPhoto, PHOTO_MAX_BYTES, PHOTO_TYPES } from './postingDraft'
 
 defineProps<{
-  // Completes the controls' accessible names, e.g. "Add photo of item 2".
   photoOf: string
 }>()
 
@@ -23,7 +22,7 @@ function pick(event: Event) {
   if (!(input instanceof HTMLInputElement)) return
   const file = input.files?.[0]
   if (!file) return
-  // Cleared so that choosing the same file again, for example after removing it, fires `change`.
+  // Cleared, so choosing the same file again fires `change`.
   input.value = ''
   if (!isAcceptedPhoto(file)) {
     error.value = 'This file type isn’t supported. Choose a JPEG, PNG or WebP photo.'
@@ -37,7 +36,6 @@ function pick(event: Event) {
   photo.value = file
 }
 
-// The remove button disappears, so focus moves to the input that adds a photo again.
 function remove() {
   photo.value = undefined
   error.value = ''
@@ -56,8 +54,6 @@ function remove() {
       />
 
       <div class="photo-actions">
-        <!-- The inputs are visually hidden but still focusable; their labels are the visible
-          controls. -->
         <input
           :id="chooseId"
           class="visually-hidden"
@@ -83,8 +79,6 @@ function remove() {
           </span>
         </label>
 
-        <!-- `capture` opens the rear camera directly. Desktop browsers ignore it, so the button is
-          shown only on touch screens, where it isn't a duplicate of the file picker. -->
         <span class="camera-action">
           <input
             :id="cameraId"
@@ -121,7 +115,6 @@ function remove() {
 </template>
 
 <style scoped>
-/* The same size with and without a photo, so adding one moves nothing. */
 .frame {
   position: relative;
   display: grid;
@@ -189,7 +182,6 @@ function remove() {
   }
 }
 
-/* The inputs are hidden, so their focus ring is drawn on the label that acts as their button. */
 input:focus-visible + label {
   outline: var(--focus-ring);
   outline-offset: 2px;
@@ -208,7 +200,6 @@ input:focus-visible + .add-photo {
     display: contents;
   }
 
-  /* Above the label that fills the frame, whose content makes room for it. */
   .frame.empty .camera-action .button {
     z-index: 1;
   }

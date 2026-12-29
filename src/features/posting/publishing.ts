@@ -6,7 +6,6 @@ import { accountClient } from '@/supabase'
 import { normalizePhoto } from './normalizePhoto'
 import { PHOTO_BUCKET, PHOTO_MAX_BYTES } from './postingDraft'
 
-// The extensions the bucket's upload policy allows, for each type in PHOTO_TYPES.
 const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -16,13 +15,11 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
 const NOT_SIGNED_IN_AS_PUBLISHER =
   'You’re no longer signed in with the account you started publishing with.'
 
-export type PostingInput = {
+type PostingInput = {
   location: LatLngLiteral
   pickupAddress: string
   showDisplayName: boolean
-  // Only when the name is shown and the account has no profile yet.
   newDisplayName?: string
-  // Only the photos of the active photo approach.
   groupPhoto?: File
   items: { title: string; description: string; photo?: File }[]
 }
@@ -37,9 +34,8 @@ type CreatePostingArgs = {
   items: { title: string; description: string; photo_path: string | null }[]
 }
 
-// A create_posting call whose outcome isn't known. Sending exactly this call again is safe: with the
-// same posting id, the database creates the posting at most once.
-export type PendingAttempt = {
+// Sending exactly this call again is safe: the same posting id creates at most one posting.
+type PendingAttempt = {
   userId: string
   args: CreatePostingArgs
 }
@@ -54,22 +50,17 @@ export type PublishState =
   | { status: 'busy'; progress: string }
   | Exclude<PublishOutcome, { status: 'published' }>
 
-// A failure with a message for the user, before create_posting was called.
 class PublishError extends Error {}
 
-// Photos uploaded by attempts that definitely failed, reused when publishing again so they aren't
-// uploaded twice. Per account, since only the uploader can use or delete them. Never those of an
-// attempt whose outcome isn't known: its posting may exist, so they are neither reused nor deleted.
+// Reused only after definite failures. With an unknown outcome the posting may exist, so its
+// photos are neither reused nor deleted.
 let uploads: { userId: string; paths: Map<File, string> } | undefined
 
-// Every request below goes through accountClient, so it is sent as the account that started
-// publishing or not at all.
 function isSignedIn(userId: string) {
   return useAuthStore().currentUser?.id === userId
 }
 
-// Best effort: a failure leaves an unused file behind, which costs only space. The database refuses
-// to delete a photo that a posting uses.
+// Best effort. The database refuses to delete a photo that a posting uses.
 function removePhotos(userId: string, paths: string[]) {
   if (!paths.length) return
   void accountClient(userId)
@@ -103,7 +94,6 @@ async function saveDisplayName(userId: string, displayName: string) {
 
 function uploadErrorMessage(error: unknown, userId: string) {
   if (!isSignedIn(userId)) return NOT_SIGNED_IN_AS_PUBLISHER
-  // Anything else is a request that got no answer.
   if (!(error instanceof StorageApiError)) {
     return 'A photo couldn’t be uploaded because the server couldn’t be reached. Check your connection.'
   }
@@ -128,7 +118,6 @@ async function uploadPhotos(userId: string, files: File[], onProgress: (message:
   if (uploads?.userId !== userId) uploads = { userId, paths: new Map() }
   const { paths } = uploads
 
-  // Photos removed or replaced, or of the other photo approach, since an earlier attempt.
   const unused = [...paths].filter(([file]) => !files.includes(file))
   for (const [file] of unused) paths.delete(file)
   removePhotos(
@@ -136,8 +125,7 @@ async function uploadPhotos(userId: string, files: File[], onProgress: (message:
     unused.map(([, path]) => path),
   )
 
-  // One at a time, since a decoded photo takes far more memory than its file. Paths are random and
-  // unique, as the upload policy requires.
+  // One at a time, since a decoded photo takes far more memory than its file.
   const missing = files.filter((file) => !paths.has(file))
   const pending: { file: File; photo: Blob; path: string }[] = []
   for (const file of missing) {
@@ -153,13 +141,12 @@ async function uploadPhotos(userId: string, files: File[], onProgress: (message:
   const storage = accountClient(userId).storage.from(PHOTO_BUCKET)
   const results = await Promise.allSettled(
     pending.map(async ({ file, photo, path }) => {
-      // upsert stays off, so nothing is replaced.
       const { error } = await storage.upload(path, photo, {
         contentType: photo.type,
         upsert: false,
       })
       if (error) {
-        // In case the file was stored although the response was lost.
+        // The file may have been stored although the answer was lost.
         removePhotos(userId, [path])
         throw error
       }
@@ -173,15 +160,13 @@ async function uploadPhotos(userId: string, files: File[], onProgress: (message:
   return paths
 }
 
-// Without a code, no answer arrived, or the request wasn't sent at all. PGRST001 and classes 08 and
-// 57P: the database connection broke, possibly while committing.
+// PGRST001 and classes 08 and 57P: the connection broke, possibly while committing.
 function isConnectionError(error: PostgrestError) {
   const { code } = error
   return !code || code === 'PGRST001' || code.startsWith('08') || code.startsWith('57P')
 }
 
-// Only for errors known to mean that this request created nothing: create_posting refused it, or
-// PostgREST did before calling it. Any other error leaves the outcome unknown.
+// Only errors known to mean that this request created nothing.
 function definiteFailureMessage(error: PostgrestError) {
   switch (error.code) {
     case '42501':
@@ -189,7 +174,6 @@ function definiteFailureMessage(error: PostgrestError) {
     case 'PGRST302':
     case 'PGRST303':
       return 'Your sign-in has expired or ended. Sign in again.'
-    // create_posting's own messages for invalid input are written for people.
     case '22023':
       return error.message
     case '23503':
@@ -211,8 +195,6 @@ function unknownOutcomeMessage(error: PostgrestError) {
     : `The server answered with an unexpected error (${error.code}) instead of confirming your posting.`
 }
 
-// Forgets the uploads, which are then exactly this attempt's photos: unused ones were removed before
-// it was sent, and the draft is locked until it is answered.
 function pending(attempt: PendingAttempt, message: string): PublishOutcome {
   uploads = undefined
   return {
@@ -228,7 +210,6 @@ async function send(attempt: PendingAttempt, isRetry: boolean): Promise<PublishO
   try {
     ;({ data, error } = await accountClient(attempt.userId).rpc('create_posting', attempt.args))
   } catch {
-    // The SDK reports failures in its result, so this is unexpected; the call may have gone out.
     return pending(attempt, 'Something unexpected happened while publishing.')
   }
 
@@ -236,19 +217,16 @@ async function send(attempt: PendingAttempt, isRetry: boolean): Promise<PublishO
     if (data !== attempt.args.posting_id) {
       return pending(attempt, 'The server’s answer didn’t confirm your posting.')
     }
-    // They belong to the posting now.
     uploads = undefined
     return { status: 'published' }
   }
 
   const failure = definiteFailureMessage(error)
   if (!failure) return pending(attempt, unknownOutcomeMessage(error))
-  // A retry that failed doesn't show that the earlier request created nothing: that one may have
-  // committed before, or may still reach the server.
+  // The earlier request may have committed, or may still reach the server.
   if (isRetry) return pending(attempt, `Trying again failed. ${failure}`)
 
-  // A photo is missing or used elsewhere, so sending the same paths again would fail again. In the
-  // second case nothing is deleted, since they may be another posting's photos.
+  // After 23505 nothing is deleted: the photos may be another posting's.
   if (error.code === '23503') discardUploads()
   else if (error.code === '23505') uploads = undefined
   else return { status: 'failed', message: failure }
@@ -272,7 +250,6 @@ export async function publishPosting(
       (file) => file !== undefined,
     )
     const paths = await uploadPhotos(userId, files, onProgress)
-    // Nothing would be sent, which send() can't tell from a request without an answer.
     if (!isSignedIn(userId)) throw new PublishError(NOT_SIGNED_IN_AS_PUBLISHER)
     args = {
       posting_id: crypto.randomUUID(),
@@ -301,8 +278,6 @@ export async function publishPosting(
   return send({ userId, args }, false)
 }
 
-// Sends the attempt's call again unchanged, never the draft as it is now, and only as the account
-// that started it.
 export function retryPublishing(attempt: PendingAttempt): Promise<PublishOutcome> {
   return send(attempt, true)
 }

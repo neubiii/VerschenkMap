@@ -7,8 +7,7 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 import { AI_MAX_REQUEST_BYTES, POST as analyzeItems } from './api/analyze-items.ts'
 import { checkClientEnv } from './clientEnv.ts'
 
-// The variables api/analyze-items.ts reads. Loaded into this Node process only; Vite exposes
-// only VITE_ variables to the browser, and only through import.meta.env.
+// Loaded into this Node process only; Vite exposes only VITE_ variables to the browser.
 const ANALYZE_ITEMS_ENV = [
   'VITE_SUPABASE_URL',
   'VITE_SUPABASE_PUBLISHABLE_KEY',
@@ -20,7 +19,6 @@ function sendError(res: ServerResponse, status: number, error: string) {
   res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error }))
 }
 
-// Stops collecting at the limit; the rest is drained unread so the answer can still be sent.
 async function readBody(req: IncomingMessage) {
   const chunks: Buffer[] = []
   let size = 0
@@ -40,7 +38,6 @@ async function readBody(req: IncomingMessage) {
   return Buffer.concat(chunks)
 }
 
-// Serves the Vercel function locally during `npm run dev`.
 function analyzeItemsDevApi(): Plugin {
   return {
     name: 'analyze-items-dev-api',
@@ -83,7 +80,6 @@ function analyzeItemsDevApi(): Plugin {
   }
 }
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [
     checkClientEnv(),

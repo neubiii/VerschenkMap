@@ -13,18 +13,14 @@ import {
 } from './ownPostings'
 
 const props = defineProps<{
-  // The account the posting belongs to, which every change is sent as.
   userId: string
   posting: OwnPosting
 }>()
 
 const emit = defineEmits<{
-  // Applied to the newest data of the posting, so a saved change never restores older values.
   updated: [update: (posting: OwnPosting) => OwnPosting]
   withdrawn: [photosRemoved: boolean]
-  // Whether a change to this posting is being saved. Ends before its outcome is emitted.
   saving: [active: boolean]
-  // A change whose outcome isn't known; the postings must be read again.
   unconfirmed: []
 }>()
 
@@ -37,7 +33,6 @@ const savedMessage = ref('')
 
 const confirmingWithdrawal = ref(false)
 const withdrawing = ref(false)
-// One change to this posting at a time: marking taken, dismissing a report or the withdrawal. Other postings have their own cards, so they stay usable.
 const mutating = ref(false)
 
 const elementId = (part: string) => `posting-${props.posting.id}-${part}`
@@ -65,7 +60,6 @@ function updateItem(itemId: string, changes: Partial<Item>) {
   }))
 }
 
-// nearby_postings leaves out a posting once its last available item is taken.
 function showTaken(taken: Item) {
   const last = takenCount.value === props.posting.items.length - 1
   updateItem(taken.id, { status: 'taken' })
@@ -168,7 +162,6 @@ async function withdraw() {
         </p>
       </div>
 
-      <!-- The card itself shows the saved values, so this is only for assistive tech. -->
       <p class="visually-hidden" role="status">{{ savedMessage }}</p>
 
       <div
@@ -260,7 +253,6 @@ async function withdraw() {
   letter-spacing: -0.03em;
 }
 
-/* Shown when a collection report's link leads here. */
 .count:focus-visible {
   outline: var(--focus-ring);
 }
@@ -286,7 +278,6 @@ async function withdraw() {
   font-size: 0.875rem;
 }
 
-/* A fixed shape, so the card has its final size before the photo loads. */
 .posting-photo {
   width: 100%;
   max-height: none;
@@ -316,7 +307,6 @@ async function withdraw() {
   gap: 0.5rem;
 }
 
-/* At the bottom of the column, however long the item list beside it is. */
 .posting-actions,
 .withdrawal {
   margin-top: auto;
@@ -341,7 +331,6 @@ async function withdraw() {
   overflow-wrap: anywhere;
 }
 
-/* Aligns the icon with the first line of text. */
 .fact svg {
   flex-shrink: 0;
   margin-top: 0.1875rem;

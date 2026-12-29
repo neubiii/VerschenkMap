@@ -24,7 +24,6 @@ const emit = defineEmits<{
   edit: []
   editLocation: []
   back: []
-  // With a name only when the account has no profile yet.
   publish: [newDisplayName?: string]
   retry: []
   stopTrying: []
@@ -35,7 +34,6 @@ const { currentUser } = storeToRefs(useAuthStore())
 
 const busy = computed(() => props.publishState.status === 'busy')
 const pending = computed(() => props.publishState.status === 'pending')
-// A pending attempt is retried with the draft as it was sent, so edits would be lost.
 const locked = computed(() => busy.value || pending.value)
 
 const hasPhotos = computed(() =>
@@ -77,8 +75,6 @@ function publish(submit: () => void) {
         <LogInIcon :size="18" aria-hidden="true" />
         Sign in to publish
       </RouterLink>
-      <!-- One button for publishing and trying again, so it keeps focus when its action changes.
-      aria-disabled rather than disabled, for the same reason while a request runs. -->
       <button
         v-else
         class="button button-primary"

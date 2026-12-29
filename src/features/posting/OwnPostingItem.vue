@@ -11,10 +11,8 @@ import {
 import PhotoPreview from './PhotoPreview.vue'
 
 const props = defineProps<{
-  // The account the item belongs to, which every change is sent as.
   userId: string
   item: OwnPostingItem
-  // Another change to the same posting is being saved.
   locked: boolean
 }>()
 
@@ -48,7 +46,6 @@ const fieldId = (field: string) => `item-${props.item.id}-${field}`
 const status = computed(() => displayStatus(props.item))
 const confirming = computed(() => confirmingTaken.value || confirmingDismissal.value)
 
-// A newer read can show that an open question no longer applies.
 watch([status, () => props.item.report?.id], ([current]) => {
   confirmingDismissal.value = false
   if (current === 'taken') confirmingTaken.value = false
@@ -67,8 +64,6 @@ async function keepAvailable() {
   markButton.value?.focus()
 }
 
-// The status is shown as taken only once the database confirms it. A taken item is read-only, so
-// its buttons are gone then and focus moves to its title.
 async function markTaken() {
   if (marking.value || props.locked) return
   marking.value = true
@@ -103,7 +98,6 @@ async function keepReport() {
   dismissButton.value?.focus()
 }
 
-// As with marking taken, the item is shown as available again only once the database confirms it.
 async function dismissReport() {
   const report = props.item.report
   if (!report || dismissing.value || props.locked) return
@@ -269,7 +263,6 @@ async function dismissReport() {
   object-fit: cover;
 }
 
-/* The actions sit beside the text while both fit, and below it otherwise. */
 .item-body {
   flex: 1;
   min-width: 0;
@@ -300,7 +293,6 @@ async function dismissReport() {
   color: var(--color-muted);
 }
 
-/* Keeps the line breaks the poster typed. */
 .item-description {
   max-width: 40rem;
   margin: 0.375rem 0 0;

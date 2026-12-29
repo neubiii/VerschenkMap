@@ -8,8 +8,6 @@ defineSlots<{
 }>()
 
 const main = useTemplateRef<HTMLElement>('main')
-// How much of the top of the scrolling area the sticky page header covers. CSS can't know it: the
-// heading, steps and tabs wrap and change, and on small screens only a part stays.
 const headerCover = ref('0px')
 let observer: ResizeObserver | undefined
 
@@ -25,7 +23,6 @@ onMounted(() => {
       if (current) observer?.observe(current)
       bar = current
     }
-    // The header has no height of its own while only its bar is sticky.
     const top = parseFloat(getComputedStyle(header).top)
     headerCover.value = `${Math.max(header.offsetHeight + top, bar?.offsetHeight ?? 0)}px`
   })
@@ -38,9 +35,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <div class="dashboard">
-    <!-- DOM order sets focus order: a view's search header comes before navigation, matching the
-      mobile layout, and the main content comes last so map markers never sit between the user
-      and the controls. -->
+    <!-- DOM order sets focus order, so map markers never sit between the user and the controls. -->
     <div v-if="$slots.header" class="dashboard-header">
       <slot name="header" />
     </div>
@@ -81,8 +76,7 @@ onBeforeUnmount(() => observer?.disconnect())
   background: var(--color-canvas);
 }
 
-/* Not a grid, whose row the sticky header couldn't leave. The padding keeps focused and scrolled-to
-  content clear of the header, with room for a field's label. */
+/* A grid row would trap the sticky header. */
 .dashboard-main:has(> .page-header) {
   display: block;
   scroll-padding-top: calc(v-bind(headerCover) + 1.5rem);

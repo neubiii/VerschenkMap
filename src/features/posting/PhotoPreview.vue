@@ -2,7 +2,6 @@
 import { ref, watch } from 'vue'
 
 const props = defineProps<{
-  // A chosen file or a published photo's URL. Without one, a placeholder is shown.
   photo?: File | string
   alt: string
 }>()
@@ -10,8 +9,6 @@ const props = defineProps<{
 const url = ref<string>()
 const failedUrl = ref<string>()
 
-// An object URL keeps its file in memory until revoked. Tying it to this preview releases it when
-// the file is replaced and when the preview unmounts, including on a step change or item removal.
 watch(
   () => props.photo,
   (photo, _previous, onCleanup) => {

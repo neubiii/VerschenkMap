@@ -14,7 +14,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="zoom" role="group" aria-label="Map zoom">
-    <!-- aria-disabled rather than disabled, so a button keeps focus when it reaches the limit. -->
+    <!-- aria-disabled rather than disabled, so a button keeps focus at the limit. -->
     <button
       class="icon-button zoom-button"
       type="button"

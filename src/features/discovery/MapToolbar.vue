@@ -3,7 +3,6 @@ import ZoomControls from '@/components/map/ZoomControls.vue'
 import { DISCOVERY_RADIUS_OPTIONS, type DiscoveryRadius } from './discoveryRadius'
 
 const props = defineProps<{
-  // Undefined while the map shows no result: loading, failed or not configured.
   postingCount?: number
   searching: boolean
   canZoomIn: boolean
@@ -94,7 +93,6 @@ function countLabel() {
     border-color var(--transition);
 }
 
-/* Extends the pill's touch target to the height of the other controls. */
 .radius-option::after {
   position: absolute;
   inset: calc((2rem - var(--control-size)) / 2) 0;
@@ -116,7 +114,6 @@ function countLabel() {
   outline-offset: 2px;
 }
 
-/* Wraps inside the controls' height, so a new count never resizes the map. */
 .posting-count {
   min-width: 0;
   font-size: 0.9375rem;
@@ -154,7 +151,6 @@ function countLabel() {
   }
 }
 
-/* The radio group keeps its name for assistive tech. */
 @media (width < 28rem) {
   .radius-label {
     display: none;

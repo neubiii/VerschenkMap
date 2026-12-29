@@ -70,7 +70,6 @@ const search = defineModel<string>('search', { required: true })
   outline-offset: 0;
 }
 
-/* Keeps the bar's height while the session is restored. */
 .account {
   display: flex;
   flex-shrink: 0;
@@ -92,7 +91,6 @@ const search = defineModel<string>('search', { required: true })
     flex: 1;
   }
 
-  /* The bottom navigation's Profile tab leads to the account, or to signing in. */
   .account {
     display: none;
   }

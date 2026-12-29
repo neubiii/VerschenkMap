@@ -16,7 +16,6 @@ import {
 const { currentUser } = storeToRefs(useAuthStore())
 const route = useRoute()
 
-// Editing a posting belongs to Profile, but isn't the page its link opens.
 const profileCurrent = computed(() => {
   if (route.name === 'profile') return 'page'
   return route.name === 'edit-posting' ? 'true' : undefined
@@ -24,8 +23,6 @@ const profileCurrent = computed(() => {
 
 const reportCount = computed(() => pendingReportCount(currentUser.value?.id))
 
-// Every view has its own sidebar, so this also runs on each navigation. Profile loads the postings
-// themselves and sets the count from them, so the badge and its list agree.
 function refreshReports() {
   if (route.name !== 'profile') void refreshPendingReports(currentUser.value?.id)
 }
@@ -108,7 +105,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
   border-right: 1px solid var(--color-line);
 }
 
-/* As tall as the search beside it. */
 .brand {
   margin: 0;
   padding-inline: 0.75rem;
@@ -131,7 +127,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
   margin-top: auto;
 }
 
-/* Lined up with the navigation's icons and text. */
 .log-out :deep(.button) {
   gap: 0.75rem;
   justify-content: flex-start;
@@ -167,7 +162,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
   scale: var(--press-scale);
 }
 
-/* RouterLink sets aria-current on the link to the current view. */
 .nav-item[aria-current] {
   font-weight: 600;
   background: var(--color-accent-light);
@@ -196,7 +190,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
     border-right: 0;
   }
 
-  /* Logging out is on Profile instead. */
   .brand,
   .log-out {
     display: none;

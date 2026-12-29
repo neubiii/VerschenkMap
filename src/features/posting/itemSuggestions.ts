@@ -2,14 +2,13 @@ import { accessTokenOf } from '@/supabase'
 import { normalizePhoto } from './normalizePhoto'
 import { MAX_ITEMS } from './postingDraft'
 
-// The limit of api/analyze-items.ts, below Vercel's request limit; posting photos may be 5 MiB.
+// Must match api/analyze-items.ts.
 export const AI_PHOTO_MAX_BYTES = 4 * 1024 * 1024
-// Longer than the endpoint's own Supabase and model timeouts together.
 const TIMEOUT_MS = 60_000
 
 export type ItemSuggestion = { title: string; description: string }
 
-export type SuggestionOutcome =
+type SuggestionOutcome =
   { status: 'suggested'; items: ItemSuggestion[] } | { status: 'failed'; message: string }
 
 const MESSAGES = {
@@ -78,8 +77,6 @@ function toSuggestions(body: unknown) {
   return items.slice(0, MAX_ITEMS)
 }
 
-// The photo goes straight to the endpoint, never through Storage, as the account that asked.
-// Never throws: every failure, an abort included, is a failed outcome.
 export async function suggestItems(
   photo: File,
   userId: string,

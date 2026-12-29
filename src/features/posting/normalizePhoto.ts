@@ -1,6 +1,5 @@
 const MAX_EDGE = 2560
 const MIN_EDGE = 640
-// Decoding takes about 4 bytes a pixel, however small the file.
 const MAX_PIXELS = 64_000_000
 const QUALITY = 0.9
 
@@ -22,15 +21,13 @@ function encode(canvas: HTMLCanvasElement, type: string) {
   })
 }
 
-// A copy drawn anew from the photo's pixels, so without its file name or metadata such as the
-// location. Throws rather than ever returning the original. The copy's type can differ from the
-// photo's: a browser that can't encode WebP produces PNG.
+// Redrawn from the photo's pixels, so without metadata such as the location. Throws rather than
+// return the original.
 export async function normalizePhoto(photo: File, maxBytes: number, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const url = URL.createObjectURL(photo)
   const canvas = document.createElement('canvas')
   try {
-    // An <img> applies the EXIF orientation, also when it is drawn.
     const image = new Image()
     await load(image, url)
     signal?.throwIfAborted()

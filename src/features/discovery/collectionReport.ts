@@ -1,17 +1,15 @@
 import { accountClient } from '@/supabase'
 import type { ListingItem } from './listing'
 
-export type ReportOutcome =
+type ReportOutcome =
   | { status: 'reported'; sendThanks: boolean; dismissed: boolean; listed: boolean }
   | { status: 'own-item' | 'unavailable' | 'rate-limited' | 'signed-out' | 'rejected' }
-  // No answer, or one that doesn't show what happened. Sending the same report again is safe: the
-  // database keeps one report per item and account and answers a repeat with it.
+  // Sending the same report again is safe: the database keeps one per item and account.
   | { status: 'unconfirmed' }
 
 type ReportRow = { saved_send_thanks: boolean; report_dismissed: boolean; item_listed: boolean }
 
-// Only errors known to mean that this request stored nothing: report_collection refused it, or
-// PostgREST did before calling it.
+// Only errors known to mean that this request stored nothing.
 const REFUSALS: Record<string, Exclude<ReportOutcome['status'], 'reported' | 'unconfirmed'>> = {
   '23514': 'own-item',
   '55000': 'unavailable',
@@ -26,7 +24,6 @@ const REFUSALS: Record<string, Exclude<ReportOutcome['status'], 'reported' | 'un
   PGRST203: 'rejected',
 }
 
-// Sent as `userId` or not at all, so a report never goes out as an account signed in meanwhile.
 export async function reportCollection(
   userId: string,
   itemId: string,
@@ -41,7 +38,6 @@ export async function reportCollection(
       const status = REFUSALS[error.code]
       return status ? { status } : { status: 'unconfirmed' }
     }
-    // Without generated database types the client returns `any`; this is the function's result.
     const [row, ...others]: ReportRow[] = data ?? []
     if (!row || others.length) return { status: 'unconfirmed' }
     return {
@@ -61,16 +57,11 @@ export function removesItem(outcome: ReportOutcome) {
 
 export type PendingReport = { sendThanks: boolean; outcome: Promise<ReportOutcome> }
 
-// Reports items collected, as the account signed in when the details opened. `pending` is a report
-// of the item sent from earlier details and not answered yet.
 export type ReportItem = {
   send: (item: ListingItem, sendThanks: boolean) => Promise<ReportOutcome>
   pending: (item: ListingItem) => PendingReport | undefined
 }
 
-// Reports not answered yet, by account and item, so details reopened meanwhile show the report
-// and then its outcome instead of offering it again. `send` stores the report and applies its
-// outcome.
 export function reportTracker() {
   const pending = new Map<string, PendingReport>()
   return (
@@ -101,7 +92,6 @@ export function reportMessage(outcome: ReportOutcome, item: ListingItem, request
           : `You reported ${title} before. It’s no longer available, so it was removed from the map.`
       }
       const thanks = outcome.sendThanks ? ' The giver will see your thanks.' : ''
-      // A repeated report keeps the choice stored with the first one.
       const earlier =
         outcome.sendThanks === requestedThanks
           ? ''
@@ -123,8 +113,8 @@ export function reportMessage(outcome: ReportOutcome, item: ListingItem, request
   }
 }
 
-// nearby_postings doesn't say whose a posting is; Row Level Security lets an account read only its
-// own postings. The API caps the answer, so only a listed id is certain. Newest first, like Explore.
+// The API caps the answer, so only a listed id is certain. report_collection still refuses own
+// items.
 export async function fetchOwnPostingIds(userId: string, signal: AbortSignal) {
   const { data, error } = await accountClient(userId)
     .from('postings')

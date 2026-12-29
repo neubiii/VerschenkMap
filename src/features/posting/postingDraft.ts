@@ -1,6 +1,5 @@
 import type { LatLngLiteral } from 'leaflet'
 
-// The steps of posting and of editing a posting.
 export const DRAFT_STEPS = ['choose', 'edit', 'location', 'review'] as const
 export type DraftStep = (typeof DRAFT_STEPS)[number]
 export type PostingStep = DraftStep | 'published'
@@ -16,21 +15,16 @@ export type DraftItem = {
   id: number
   title: string
   description: string
-  // Used only in the individual approach, but kept while the group approach is active, so
-  // switching back restores it.
   photo?: File
 }
 
-// create_posting accepts 1 to 10 items.
 export const MAX_ITEMS = 10
 export const TITLE_MAX_LENGTH = 80
 export const DESCRIPTION_MAX_LENGTH = 500
 
-// The public Storage bucket for group and item photos, declared in supabase/config.jsonc.
 export const PHOTO_BUCKET = 'posting-images'
 
-// Must match allowed_mime_types and file_size_limit (5 MiB) of the posting-images bucket in
-// supabase/config.jsonc, which Storage enforces.
+// Must match the bucket's limits in supabase/config.jsonc.
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 export const PHOTO_MAX_BYTES = 5 * 1024 * 1024
 

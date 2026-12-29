@@ -24,7 +24,6 @@ async function logOut() {
 <template>
   <div class="log-out">
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <!-- aria-disabled rather than disabled, so the button keeps focus while the request runs. -->
     <button
       class="button button-tertiary"
       type="button"

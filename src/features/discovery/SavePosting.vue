@@ -5,7 +5,6 @@ import { saveMessage, type SaveChange, type SaveState } from './savedPostings'
 
 const props = defineProps<{
   state: SaveState
-  // Possibly sent from details closed since; its outcome is shown here too.
   pending?: SaveChange
 }>()
 
@@ -37,8 +36,6 @@ function change() {
 }
 </script>
 
-<!-- The label carries the saved state and a hidden part names what a click does, so the button isn't
-  also marked pressed. -->
 <template>
   <button
     class="button button-secondary"
@@ -59,7 +56,6 @@ function change() {
 </template>
 
 <style scoped>
-/* On its own line below the actions. */
 .save-status {
   flex-basis: 100%;
   order: 1;

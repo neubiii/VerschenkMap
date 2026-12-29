@@ -30,22 +30,15 @@ const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const state = shallowRef<OwnPostingsState>({ status: 'loading' })
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-// The outcome of an edit or a withdrawal.
 const notice = ref('')
-// The check of a change that couldn't be confirmed. Separate, since it can overlap other outcomes.
 const checkNotice = ref('')
-// The postings whose cards are saving a change.
 const changing = shallowReactive(new Set<string>())
-// The request in flight, aborted when a newer one starts or this section unmounts.
 let request: AbortController | undefined
-// The changes answered when the latest read started; it may miss any answered since.
 let readAt = 0
-// Whether a change that couldn't be confirmed still needs a successful read to check it.
 let checking = false
 
 const statusMessage = computed(() => {
   const current = state.value
-  // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your postings…' : ''
   const { postings, total } = current
@@ -68,7 +61,6 @@ const reported = computed(() => {
 watch(state, (current) => {
   emit('state', current)
   if (current.status !== 'loaded') return
-  // Older postings that aren't shown may have reports too.
   if (current.postings.length < current.total) {
     void refreshPendingReports(current.userId)
     return
@@ -81,13 +73,11 @@ watch(state, (current) => {
 
 const answered = () => answeredChanges(currentUser.value?.id, 'postings', 'reports')
 
-// Shown cards aren't replaced while one is saving a change: a posting being withdrawn could be gone
-// before its card reports the outcome. The change's answer starts a new read.
+// A read could remove a posting being withdrawn before its card reports the outcome.
 function mustWait() {
   return changing.size > 0
 }
 
-// A new change replaces earlier outcomes, but not those of changes it overlaps.
 function setChanging(id: string, active: boolean) {
   if (!active) {
     changing.delete(id)
@@ -97,7 +87,6 @@ function setChanging(id: string, active: boolean) {
   changing.add(id)
 }
 
-// Keeps what is shown until the postings arrive, and if they can't be read.
 async function readPostings() {
   request?.abort()
   request = undefined
@@ -135,7 +124,6 @@ async function readPostings() {
   if (focused && !focused.isConnected) heading.value?.focus()
 }
 
-// Resets to loading first, so one account's postings are never shown while another's load.
 function loadPostings() {
   state.value = { status: 'loading' }
   changing.clear()
@@ -153,7 +141,6 @@ function updatePosting(id: string, update: (posting: OwnPosting) => OwnPosting) 
   state.value = { ...current, postings }
 }
 
-// Its card disappears, so focus moves to the heading, next to the notice.
 function removePosting(id: string, photosRemoved: boolean) {
   const current = state.value
   if (current.status !== 'loaded') return
@@ -176,8 +163,6 @@ function showPosting(id: string) {
   title?.closest('article')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
 }
 
-// Reading the postings again shows what was actually saved. The cards stay, since others may still be
-// saving; the read then starts once they are done.
 function reconcile() {
   checkNotice.value = 'Your change couldn’t be confirmed. Checking your postings…'
   heading.value?.focus()
@@ -185,13 +170,11 @@ function reconcile() {
   if (!mustWait()) void readPostings()
 }
 
-// The retry button disappears while loading, so focus moves to the section heading.
 function retry() {
   heading.value?.focus()
   loadPostings()
 }
 
-// Also when another account signs in, for example in another tab.
 watch(() => currentUser.value?.id, loadPostings, { immediate: true })
 
 watch([answered, () => changing.size], () => {
@@ -202,7 +185,6 @@ function onVisibilityChange() {
   if (document.visibilityState === 'visible' && !mustWait()) void readPostings()
 }
 
-// Set by the editor when it returns here, and cleared so that reloading doesn't show it again.
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisibilityChange)
   if (!history.state?.postingSaved) return

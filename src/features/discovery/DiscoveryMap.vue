@@ -54,9 +54,6 @@ const props = defineProps<{
   search: string
 }>()
 
-// Coarse positioning is enough for a discovery area of a few kilometres and resolves faster than
-// GPS. A position up to five minutes old is still useful at this scale. The timeout only counts
-// after permission is granted, so an unanswered prompt leaves the status at 'locating'.
 const GEOLOCATION_OPTIONS: PositionOptions = {
   enableHighAccuracy: false,
   timeout: 10_000,
@@ -66,7 +63,6 @@ const GEOLOCATION_OPTIONS: PositionOptions = {
 type LocationStatus =
   'locating' | 'located' | 'moved' | 'unsupported' | 'denied' | 'unavailable' | 'timeout'
 
-// About the search area rather than the visible map, so it stays true after the visitor pans.
 const FALLBACK_NOTE =
   'The search area is centred on Mannheim (development default), not on your location.'
 
@@ -95,16 +91,12 @@ const container = useTemplateRef<HTMLDivElement>('container')
 const markerIcon = useTemplateRef<HTMLSpanElement>('markerIcon')
 const radius = ref<DiscoveryRadius>(DEFAULT_DISCOVERY_RADIUS)
 const center = shallowRef(DEVELOPMENT_CENTER)
-// Changes only with a new location or radius, never when the visitor pans or zooms.
 const area = computed<DiscoveryArea>(() => ({ center: center.value, radius: radius.value }))
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
 const listings = shallowRef<ListingsState>({ status: supabase ? 'loading' : 'unconfigured' })
-// The outcome of a report whose details had closed by the time it was answered.
 const reportNotice = ref('')
 const normalizedSearch = computed(() => props.search.trim().toLowerCase())
-// The search filters the fetched postings locally, so typing never sends a request. A posting
-// matches, with all its items, when any of its items does.
 const matchingPostings = computed(() => {
   const state = listings.value
   if (state.status !== 'loaded') return []
@@ -117,7 +109,6 @@ const matchingPostings = computed(() => {
     ),
   )
 })
-// From the same list as the markers, so the toolbar counts what the map shows.
 const postingCount = computed(() =>
   listings.value.status === 'loaded' ? matchingPostings.value.length : undefined,
 )
@@ -127,9 +118,6 @@ const listingsMessage = computed(() => {
   if (state.postings.length === 0) return 'No free items in this area right now.'
   return state.limited ? `Showing the newest ${NEARBY_LIMIT} postings here. There may be more.` : ''
 })
-// Only in a loaded area with postings. Not announced: it
-// changes with every keystroke, while the toolbar's count already announces each change in the
-// number of matches.
 const searchFeedback = computed(() => {
   const state = listings.value
   if (state.status !== 'loaded' || !state.postings.length || !normalizedSearch.value) return ''
@@ -137,32 +125,23 @@ const searchFeedback = computed(() => {
   return `No postings match your search “${props.search.trim()}”.`
 })
 
-// The nearby_postings request in flight, aborted when a newer one starts or the map unmounts.
 let listingsRequest: AbortController | undefined
-// The changes answered when the latest read started; it may miss any answered since.
 let listingsReadAt = 0
 const trackReport = reportTracker()
-// The signed-in account's postings, whose details offer no report. Until they load, or if they
-// can't, the report is offered and report_collection refuses it.
 const ownPostings = shallowRef<{ userId: string; ids: Set<string> }>()
-// Whether postings are saved, as last known, by account and posting. Checked when details open.
-const savedStates = shallowReactive(new Map<string, 'saved' | 'unsaved' | 'unknown'>())
-// Saves and removals not answered yet, by account and posting, for details reopened meanwhile.
+// Read on every opening, so an older answer never passes as current.
+const savedState = ref<SaveState>('loading')
 const pendingSaves = shallowReactive(new Map<string, SaveChange>())
 
-// Rounded, since the discovery centre is itself approximate; the marker shows the exact spot.
 function approximateLocation(position: Posting['position']) {
   const meters = metersBetween(center.value, position)
   const from = status.value === 'located' ? 'from you' : "from the search area's centre"
-  // Rounded to 100 m, a posting a few metres away would read "About 100 m".
   if (meters < 100) return `Less than 100 m ${from}`
   const distance =
     meters < 950 ? `${Math.round(meters / 100) * 100} m` : `${(meters / 1000).toFixed(1)} km`
   return `About ${distance} ${from}`
 }
 
-// The posting whose details are open, as the account signed in when they were opened. Closes when
-// the account changes or the posting leaves the results.
 const selected = shallowRef<{ id: string; userId?: string }>()
 const selectedPosting = computed(() => {
   const selection = selected.value
@@ -188,7 +167,6 @@ function openDetails(id: string) {
   selected.value = { id, userId: currentUser.value?.id }
 }
 
-// A reported item leaves the results at once; the markers and the count follow from them.
 async function sendReport(
   userId: string,
   postingId: string,
@@ -207,14 +185,12 @@ async function sendReport(
     listings.value = { ...state, postings }
   }
   await nextTick()
-  // Open details show the outcome itself, and it is never shown to an account signed in since.
   if (selectedPosting.value?.id !== postingId && currentUser.value?.id === userId) {
     reportNotice.value = reportMessage(outcome, item, sendThanks)
   }
   return outcome
 }
 
-// Aborted when the watcher that calls it runs again or the map unmounts.
 function readSignal() {
   const request = new AbortController()
   onWatcherCleanup(() => request.abort())
@@ -237,17 +213,12 @@ function saveKey(userId: string, postingId: string) {
 
 async function checkSaved(userId: string, postingId: string) {
   const signal = readSignal()
-  const key = saveKey(userId, postingId)
   try {
     const saved = await isPostingSaved(userId, postingId, signal)
-    if (!signal.aborted) savedStates.set(key, saved ? 'saved' : 'unsaved')
+    if (!signal.aborted) savedState.value = saved ? 'saved' : 'unsaved'
   } catch {
-    if (!signal.aborted && !savedStates.has(key)) savedStates.set(key, 'unknown')
+    if (!signal.aborted && savedState.value === 'loading') savedState.value = 'unknown'
   }
-}
-
-function saveState(userId: string, postingId: string): SaveState {
-  return savedStates.get(saveKey(userId, postingId)) ?? 'loading'
 }
 
 async function sendSaveChange(
@@ -257,12 +228,12 @@ async function sendSaveChange(
 ): Promise<SaveOutcome> {
   const change = (save ? savePosting : removeSavedPosting)(userId, postingId)
   const outcome = await trackChange(userId, 'saved', change)
-  if (outcome.status === 'saved') {
-    savedStates.set(saveKey(userId, postingId), 'saved')
-    // A late answer for an account signed out since never replaces the current one's dot.
-    if (currentUser.value?.id === userId) unseenSaveAccount.value = userId
+  if (outcome.status === 'saved' && currentUser.value?.id === userId) {
+    unseenSaveAccount.value = userId
   }
-  if (outcome.status === 'removed') savedStates.set(saveKey(userId, postingId), 'unsaved')
+  const isOpen = selected.value?.userId === userId && selectedPosting.value?.id === postingId
+  if (isOpen && outcome.status === 'saved') savedState.value = 'saved'
+  if (isOpen && outcome.status === 'removed') savedState.value = 'unsaved'
   return outcome
 }
 
@@ -296,7 +267,6 @@ const details = computed(() => {
 
 const answeredListingChanges = () => answeredChanges(currentUser.value?.id, 'reports', 'postings')
 
-// Keeps the current results until the new ones arrive, and if they can't be read.
 async function readListings() {
   listingsRequest?.abort()
   const request = new AbortController()
@@ -311,15 +281,12 @@ async function readListings() {
     }
     return
   }
-  // A newer read or unmounting replaced this request, or a change answered since will.
   if (request !== listingsRequest) return
   if (listingsReadAt !== answeredListingChanges()) return
   listingsRequest = undefined
   listings.value = { status: 'loaded', ...nearby }
 }
 
-// The previous area's postings go at once, so the map and the count never show postings from a
-// different area or radius than the one requested.
 function showListings() {
   reportNotice.value = ''
   if (!supabase) return
@@ -327,20 +294,16 @@ function showListings() {
   void readListings()
 }
 
-// The button disappears while loading, so focus moves to the map, where the results appear.
 function retryListings() {
   container.value?.focus({ preventScroll: true })
   showListings()
 }
 
-// The visitor's own drag, zoom or arrow-key pan while their location is pending. A late location
-// would otherwise refit the map and undo where they moved it, so it is no longer used.
+// A pending location can't be cancelled, and would undo the visitor's own navigation.
 function stopLocating() {
   if (status.value === 'locating') status.value = 'moved'
 }
 
-// A pending geolocation request cannot be cancelled, so it may resolve after stopLocating; both
-// callbacks only act while the status is still 'locating'. After unmounting, nothing follows from it.
 function applyVisitorLocation({ coords }: GeolocationPosition) {
   if (status.value !== 'locating') return
 
@@ -375,8 +338,10 @@ watch(
     () => selected.value?.userId,
     () => answeredChanges(currentUser.value?.id, 'saved'),
   ],
-  ([postingId, userId]) => {
-    if (postingId && userId) void checkSaved(userId, postingId)
+  ([postingId, userId], [previousId, previousUserId]) => {
+    if (!postingId || !userId) return
+    if (postingId !== previousId || userId !== previousUserId) savedState.value = 'loading'
+    void checkSaved(userId, postingId)
   },
 )
 
@@ -385,7 +350,6 @@ watch([answeredListingChanges, () => !!selectedPosting.value], ([count, open]) =
   if (!open && listingsReadAt !== count) void readListings()
 })
 
-// Focus returns to the marker, or to the map if the posting is gone from it.
 watch(
   selectedPosting,
   (posting, before) => {
@@ -427,7 +391,6 @@ onBeforeUnmount(() => {
     />
     <div class="map-area">
       <div ref="container" class="discovery-map" role="region" aria-label="Map"></div>
-      <!-- Cloned into markers, which Leaflet creates outside Vue's rendering. -->
       <span ref="markerIcon" hidden><PackageIcon :size="16" aria-hidden="true" /></span>
 
       <Teleport :to="hoverContent">
@@ -456,7 +419,7 @@ onBeforeUnmount(() => {
           <template #actions>
             <SavePosting
               v-if="details.userId"
-              :state="saveState(details.userId, details.posting.id)"
+              :state="savedState"
               :pending="pendingSaves.get(saveKey(details.userId, details.posting.id))"
               @change="changeSaved(details.userId, details.posting.id, $event)"
             />
@@ -472,8 +435,7 @@ onBeforeUnmount(() => {
       </PostingDialog>
 
       <div class="map-notices">
-        <!-- Always rendered so screen readers announce status changes; once located there is no
-        fallback to point out, so the text stays available only to assistive tech. -->
+        <!-- Always rendered, so screen readers announce changes. -->
         <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
           {{ message }}
         </p>
@@ -512,7 +474,6 @@ onBeforeUnmount(() => {
   display: grid;
 }
 
-/* Contains Leaflet's pane and control z-indexes so the notice can sit above them. */
 .discovery-map {
   --marker-size: 30px;
 
@@ -521,7 +482,6 @@ onBeforeUnmount(() => {
   background: var(--color-canvas);
 }
 
-/* Drawn over the map, whose tiles would cover its own outline. */
 .map-area:has(> .discovery-map:focus-visible)::after {
   position: absolute;
   inset: 0;
@@ -530,7 +490,6 @@ onBeforeUnmount(() => {
   border: 2px solid var(--color-ink);
 }
 
-/* CSS overrides the SVG attributes Leaflet sets, so these layers can use the colour tokens. */
 .discovery-map :deep(.discovery-shade) {
   fill: var(--color-muted);
   fill-opacity: 0.2;
@@ -543,14 +502,12 @@ onBeforeUnmount(() => {
   stroke-dasharray: 6 6;
 }
 
-/* Above overlapping markers; Leaflet sets z-index inline. */
+/* Leaflet sets z-index inline. */
 .discovery-map :deep(.listing-icon:focus-visible),
 .discovery-map :deep(.listing-active) {
   z-index: 10000 !important;
 }
 
-/* Leaflet creates marker elements outside this template, so they need :deep(). Negative margins
-   centre the icon on its position, as Leaflet's iconSize would. */
 .discovery-map :deep(.listing-icon) {
   width: var(--marker-size);
   height: var(--marker-size);
@@ -599,7 +556,6 @@ onBeforeUnmount(() => {
   height: 53%;
 }
 
-/* To the right of the marker, so it never covers the icon. */
 .discovery-map :deep(.listing-age) {
   position: absolute;
   top: 50%;
@@ -616,7 +572,6 @@ onBeforeUnmount(() => {
   transform: translateY(-50%);
 }
 
-/* Leaflet's tooltip only positions the card. */
 .discovery-map :deep(.listing-tooltip) {
   padding: 0;
   white-space: normal;
@@ -634,7 +589,6 @@ onBeforeUnmount(() => {
   width: min(19rem, calc(100vw - 1rem));
 }
 
-/* Plays when a marker appears (new results, or shown again by the search), not continuously. */
 @media (prefers-reduced-motion: no-preference) {
   .discovery-map :deep(.listing-marker::after) {
     position: absolute;
@@ -659,7 +613,6 @@ onBeforeUnmount(() => {
   }
 }
 
-/* Bottom left, clear of the attribution and of cards, which open above their marker. */
 .map-notices {
   position: absolute;
   bottom: 1.75rem;
@@ -682,7 +635,6 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
-/* Wraps long search text instead of widening the notice. */
 .listings-message {
   margin: 0;
   overflow-wrap: anywhere;
@@ -692,7 +644,6 @@ onBeforeUnmount(() => {
   margin-top: 0.375rem;
 }
 
-/* Edge to edge on mobile, where the map needs the full width. */
 @media (width < 48rem) {
   .discovery {
     border: 0;

@@ -8,7 +8,6 @@ import { hasTitle, type PhotoApproach } from './postingDraft'
 import type { EditedItem } from './postingEdit'
 
 defineProps<{
-  // Undefined when the posting has no photos.
   approach?: PhotoApproach
   groupPhoto?: string
 }>()
@@ -105,7 +104,6 @@ function next() {
   overflow-wrap: anywhere;
 }
 
-/* Keeps the line breaks the poster typed. */
 .taken-description {
   margin: 0.125rem 0 0.5rem;
   white-space: pre-line;

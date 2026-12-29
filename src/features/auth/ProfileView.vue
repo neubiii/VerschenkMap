@@ -24,7 +24,6 @@ const route = useRoute()
 const router = useRouter()
 const { currentUser } = storeToRefs(useAuthStore())
 
-// In the URL, so other pages can link to a tab and reloading keeps it.
 const tab = computed<ProfileTab>({
   get: () => TABS.find(({ id }) => id === route.query.tab)?.id ?? 'information',
   set: (id) => {
@@ -53,7 +52,6 @@ const collectedCount = computed(() => {
     : undefined
 })
 
-// Covers signing out here or in another tab, and a session that can no longer be refreshed.
 watch(currentUser, (user) => {
   if (!user) router.replace({ name: 'sign-in', query: { redirect: route.path } })
 })
@@ -81,7 +79,6 @@ watch(currentUser, (user) => {
           :collected-count="collectedCount"
           :collected-failed="collectedState.status === 'failed'"
         />
-        <!-- Stays mounted, so an open question or a change being saved survives switching tabs. -->
         <MyPostings v-show="tab === 'posted'" @state="postingsState = $event" />
         <CollectedItems v-show="tab === 'taken'" @state="collectedState = $event" />
       </div>

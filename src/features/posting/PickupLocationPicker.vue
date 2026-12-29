@@ -12,31 +12,24 @@ import { roundLocation } from './postingDraft'
 
 const location = defineModel<L.LatLngLiteral>()
 const address = defineModel<string>('address', { required: true })
-// The address last filled in from a lookup. While the field still holds it, the donor hasn't
-// edited it, so it can be cleared when the pin moves and no new address is found.
 const filledAddress = defineModel<string>('filledAddress', { required: true })
 const showIdentity = defineModel<boolean>('showIdentity', { required: true })
 
 const emit = defineEmits<{ review: []; back: [] }>()
 
 defineSlots<{
-  // Beside the back button.
   exit?: () => unknown
 }>()
 
-// Street level, so a tap lands on the right side of the road.
 const STREET_ZOOM = 17
 const OVERVIEW_ZOOM = 13
-// A pickup spot needs street-level precision, unlike the discovery map's coarse position.
 const GEOLOCATION_OPTIONS: PositionOptions = {
   enableHighAccuracy: true,
   timeout: 15_000,
   maximumAge: 60_000,
 }
 const PIN_ICON = L.divIcon({ className: 'pickup-pin', iconSize: [22, 22] })
-// Waits for the pin to settle, so a few quick taps to adjust it cost one lookup, not one each.
 const LOOKUP_DELAY_MS = 500
-// Beyond this, the device's position may be a different street.
 const PRECISE_METRES = 100
 
 type AddressState =
@@ -51,16 +44,11 @@ const canZoomOut = ref(true)
 const triedReview = ref(false)
 const addressState = ref<AddressState>({ status: 'idle' })
 
-// Kept outside Vue reactivity: proxying Leaflet's internal objects breaks identity checks.
 let map: L.Map | undefined
 let pin: L.Marker | undefined
-// A chosen spot to show once the running zoom animation ends. A newer pin or the donor's own
-// navigation drops it.
 let waitingSpot: L.LatLngLiteral | undefined
 let lookupTimer: ReturnType<typeof setTimeout> | undefined
 let lookupRequest: AbortController | undefined
-// Set while the device's position is requested. That request can't be cancelled, so choosing a
-// spot, typing or moving the map meanwhile only marks it outdated.
 const locateRequest = shallowRef<object>()
 
 const ownAddress = computed(
@@ -107,13 +95,10 @@ const reviewError = computed(() =>
 function showPin(latlng: L.LatLngLiteral) {
   if (!map) return
   if (pin) pin.setLatLng(latlng)
-  // Not interactive, so a tap on the pin moves it like a tap anywhere else. Without `keyboard: false`
-  // Leaflet would still make it a focusable button.
   else pin = L.marker(latlng, { icon: PIN_ICON, interactive: false, keyboard: false }).addTo(map)
 }
 
-// The pin gets the new location directly: with the parent's v-model, `location.value` only
-// changes once the parent has re-rendered, so reading it back here would return the old value.
+// `location.value` changes only once the parent re-renders, so the pin gets the value directly.
 function setLocation(latlng: L.LatLngLiteral) {
   waitingSpot = undefined
   cancelLocate()
@@ -136,7 +121,7 @@ function showWaitingSpot() {
 }
 
 function setLocationFromMap(latlng: L.LatLng) {
-  // Wrapped, because a map panned across the date line reports longitudes beyond ±180.
+  // Longitudes exceed ±180 once the map is panned across the date line.
   setLocation(latlng.wrap())
   lookUpAddress()
 }
@@ -157,8 +142,6 @@ function cancelAddressLookup() {
   lookupRequest = undefined
 }
 
-// A found address replaces the field, since the donor chose a new spot. If none is found, the
-// donor's own text stays, but a filled-in address for the old pin doesn't.
 function lookUpAddress() {
   cancelAddressLookup()
   if (!isGeocodingAvailable) return
@@ -184,15 +167,11 @@ async function runAddressLookup() {
   }
 }
 
-// Ranks suggestions near the area the donor is looking at, but not near the development default,
-// which says nothing about where the donor is.
 function suggestionBias() {
   const centre = map?.getCenter()
   return centre && !centre.equals(DEVELOPMENT_CENTER) ? centre : undefined
 }
 
-// The donor is now writing the address, so feedback about the pin's address no longer applies, and
-// a pending lookup must not overwrite the text.
 function onAddressEdit() {
   cancelAddressLookup()
   cancelLocate()
@@ -276,7 +255,6 @@ onMounted(() => {
   map.attributionControl.setPrefix(false)
   addOsmTiles(map)
   map.on('click', ({ latlng }) => setLocationFromMap(latlng))
-  // The donor's own navigation outranks a late device position.
   onNavigation(map, onMapMoved)
   map.on('zoomend', updateZoomLimits)
   map.on('moveend', showWaitingSpot)
@@ -394,13 +372,11 @@ onBeforeUnmount(() => {
   gap: 0.5rem;
 }
 
-/* Isolated, so the controls above the map stay below the address suggestions. */
 .picker {
   position: relative;
   isolation: isolate;
 }
 
-/* Isolated so the controls can sit above Leaflet's panes. */
 .picker-map {
   height: min(22rem, 50dvh);
   isolation: isolate;
@@ -427,7 +403,6 @@ onBeforeUnmount(() => {
   font-size: 0.875rem;
 }
 
-/* A radio option with its label. */
 .choice {
   display: flex;
   gap: 0.75rem;
@@ -459,7 +434,6 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-/* Clear of the attribution; clicks pass through to the map. */
 .map-instruction {
   bottom: 2rem;
   left: 0.75rem;
@@ -473,8 +447,6 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-control);
 }
 
-/* Marks where "Place pin at map centre" puts the pin. Both show only while the keyboard is used in
-  the map, since tapping it is simpler with a pointer; clicks pass through to the map. */
 .crosshair {
   position: absolute;
   top: 50%;
@@ -500,7 +472,6 @@ onBeforeUnmount(() => {
   opacity: 0;
 }
 
-/* Leaflet creates the pin outside this template. */
 .picker-map :deep(.pickup-pin) {
   background: var(--color-accent);
   border: 1px solid var(--color-black);

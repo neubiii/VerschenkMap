@@ -1,13 +1,11 @@
 import { shallowReactive } from 'vue'
 
-export type ChangedData = 'postings' | 'reports' | 'saved'
+type ChangedData = 'postings' | 'reports' | 'saved'
 
-// Only counts of answered changes, in memory. A read that overlaps a change may miss it, so views read
-// again once it is answered: whatever the answer, and even if the view that sent it is gone.
+// A read that overlaps a change may miss it, so views read again once it is answered, whatever
+// the answer.
 const answered = shallowReactive(new Map<string, number>())
 
-// Postings and reports show in other accounts' views too, so a change sent before an account switch
-// also counts for the account signed in since. Saved postings concern only their own account.
 function keyOf(userId: string | undefined, data: ChangedData) {
   return data === 'saved' ? `saved/${userId}` : data
 }

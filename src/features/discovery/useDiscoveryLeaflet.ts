@@ -8,12 +8,9 @@ import { daysSince, markerLabel } from './postingText'
 
 export type DiscoveryArea = { center: L.LatLngLiteral; radius: number }
 
-// More than half a marker, so markers at the edge of the area stay fully visible.
 const FIT_PADDING: L.PointTuple = [24, 24]
-// Spherical earth radius used by Leaflet's distance calculations.
 const EARTH_RADIUS = 6_371_000
 const RING_POINTS = 128
-// Time to move the pointer from a marker into its card, and to pass over other markers on the way.
 const HOVER_DELAY = 250
 const CARD_MARGIN = 8
 const WORLD: L.LatLngTuple[] = [
@@ -27,15 +24,12 @@ export function metersBetween(from: L.LatLngLiteral, to: L.LatLngLiteral) {
   return L.latLng(from).distanceTo(to)
 }
 
-// Larger markers at street level, in a few steps rather than continuous scaling.
 function markerSizeAt(zoom: number) {
   if (zoom >= 18) return 42
   if (zoom >= 16) return 36
   return 30
 }
 
-// The outline and the shading's hole share these points, so their edges always line up. Within a few
-// meters of the true circle at 5 km, far closer than any listing is placed to the edge.
 function circleRing({ center, radius }: DiscoveryArea) {
   const latRadius = (radius / EARTH_RADIUS) * (180 / Math.PI)
   const lngRadius = latRadius / Math.cos((center.lat * Math.PI) / 180)
@@ -48,8 +42,6 @@ function circleRing({ center, radius }: DiscoveryArea) {
   })
 }
 
-// Everything Leaflet on the discovery map. It draws the area and one marker per posting in
-// `postings`, and frames the area only when `area` changes, so exploring is never undone.
 export function useDiscoveryLeaflet({
   container,
   markerIcon,
@@ -60,20 +52,17 @@ export function useDiscoveryLeaflet({
   onNavigate,
 }: {
   container: Readonly<Ref<HTMLElement | null>>
-  // Its first child is cloned into each marker.
   markerIcon: Readonly<Ref<HTMLElement | null>>
   area: Readonly<Ref<DiscoveryArea>>
   postings: Readonly<Ref<Posting[]>>
   selectedId: Readonly<Ref<string | undefined>>
   onOpen: (postingId: string) => void
-  // The visitor moved or zoomed the map.
   onNavigate: () => void
 }) {
   const canZoomIn = ref(true)
   const canZoomOut = ref(true)
   const hoveredId = ref<string>()
   const hoveredPosting = computed(() => postings.value.find(({ id }) => id === hoveredId.value))
-  // Leaflet positions the hover card and Vue renders its content into this element.
   const hoverContent = document.createElement('div')
 
   // Kept outside Vue reactivity: proxying Leaflet's internal objects breaks identity checks.
@@ -85,12 +74,10 @@ export function useDiscoveryLeaflet({
   let hoverTimer: number | undefined
   let canHover = false
   let markerSize = 0
-  // The shown markers by posting id.
   const markers = new Map<string, L.Marker>()
-  // Set while a fit runs, so its zoom isn't taken for the visitor's. An animated fit starts zooming
-  // a frame later, so this lasts until the fit's moveend.
+  // Marks a zoom as ours, not the visitor's. An animated fit starts zooming a frame later, so
+  // it lasts until moveend.
   let fitting = false
-  // Set while the area waits for a running fit or zoom animation to end before it is framed.
   let fitWaiting = false
 
   function fitWhenIdle() {
@@ -110,8 +97,6 @@ export function useDiscoveryLeaflet({
     fitWhenIdle()
   }
 
-  // Markers are sized through CSS, so resizing never recreates them and their ARIA state and focus
-  // survive.
   function resizeMarkers(zoom: number) {
     const size = markerSizeAt(zoom)
     if (!map || size === markerSize) return
@@ -132,7 +117,6 @@ export function useDiscoveryLeaflet({
 
   function showHoverCard(id: string) {
     clearTimeout(hoverTimer)
-    // The marker may have been removed during the delay.
     if (markers.has(id)) hoveredId.value = id
     else closeHoverCard()
   }
@@ -154,12 +138,10 @@ export function useDiscoveryLeaflet({
     hoverTimer = window.setTimeout(closeHoverCard, HOVER_DELAY)
   }
 
-  // Dismisses the hover card without moving the pointer, wherever the focus is.
   function closeOnEscape(event: KeyboardEvent) {
     if (event.key === 'Escape') closeHoverCard()
   }
 
-  // Above the marker, or below it where there is more room, and always inside the map's sides.
   function placeHoverCard() {
     if (!map || !hoverCard || !hoveredPosting.value) return
     const { x, y } = map.latLngToContainerPoint(hoveredPosting.value.position)
@@ -173,7 +155,6 @@ export function useDiscoveryLeaflet({
     hoverCard.update()
   }
 
-  // Built with DOM nodes, since Leaflet creates markers outside Vue's rendering.
   function listingIcon(posting: Posting) {
     const days = daysSince(posting.createdAt)
     const age = document.createElement('span')
@@ -185,7 +166,7 @@ export function useDiscoveryLeaflet({
     return L.divIcon({
       html: content,
       className: 'listing-icon',
-      // Unset so CSS sizes and centres the icon; see resizeMarkers.
+      // Unset, so CSS sizes and centres the icon.
       iconSize: undefined,
     })
   }
@@ -195,7 +176,6 @@ export function useDiscoveryLeaflet({
       mouseover: () => markerEntered(id),
       mouseout: scheduleHoverClose,
       click: () => onOpen(id),
-      // The marker is a div, so it doesn't activate from the keyboard by itself.
       keydown: ({ originalEvent }) => {
         if (originalEvent.key !== 'Enter' && originalEvent.key !== ' ') return
         originalEvent.preventDefault()
@@ -204,13 +184,11 @@ export function useDiscoveryLeaflet({
     })
   }
 
-  // The posting's marker or, without one, the map.
   function focusPosting(id: string) {
     const target = markers.get(id)?.getElement() ?? container.value
     target?.focus({ preventScroll: true })
   }
 
-  // Postings already shown keep their marker, and so its focus.
   function showPostings(shown: Posting[]) {
     if (!map) return
     const shownIds = new Set(shown.map(({ id }) => id))
@@ -239,15 +217,11 @@ export function useDiscoveryLeaflet({
   watch(postings, showPostings)
   watch(selectedId, closeHoverCard)
 
-  // Before rendering removes the card's button, so focus in the card goes to its marker instead of
-  // being lost.
   watch(hoveredPosting, (posting, before) => {
     if (!before || posting?.id === before.id) return
     if (hoverContent.contains(document.activeElement)) focusPosting(before.id)
   })
 
-  // After rendering, since the card's size decides its place. Also follows a posting whose location
-  // or items changed, and closes the card of one no longer shown.
   watch(
     hoveredPosting,
     (posting) => {
@@ -276,7 +250,6 @@ export function useDiscoveryLeaflet({
   onMounted(() => {
     if (!container.value) return
 
-    // Leaflet itself only follows the window's size.
     map = L.map(container.value, {
       ...motionOptions(),
       zoomControl: false,
@@ -285,7 +258,6 @@ export function useDiscoveryLeaflet({
     resizeObserver = new ResizeObserver(() => map?.invalidateSize({ debounceMoveend: true }))
     resizeObserver.observe(container.value)
     addOsmTiles(map)
-    // Non-interactive, so drags and zooms pass through both layers to the map.
     outsideShade = L.polygon([], {
       interactive: false,
       stroke: false,
@@ -297,7 +269,6 @@ export function useDiscoveryLeaflet({
       className: 'discovery-circle',
     }).addTo(map)
 
-    // `zoomanim` covers animated zooms, `zoom` the rest.
     map.on('zoomanim', ({ zoom }) => resizeMarkers(zoom))
     map.on('zoom', ({ target }) => resizeMarkers(target.getZoom()))
     map.on('zoomend', updateZoomLimits)
@@ -308,7 +279,6 @@ export function useDiscoveryLeaflet({
       fitWhenIdle()
     })
     onNavigation(map, ({ type }) => {
-      // A fit only ever causes a zoomstart; the other events are always the visitor's.
       if (fitting && type === 'zoomstart') return
       fitWaiting = false
       onNavigate()
@@ -318,10 +288,9 @@ export function useDiscoveryLeaflet({
     hoverCard.setContent(hoverContent)
     hoverContent.addEventListener('mouseenter', keepHoverCard)
     hoverContent.addEventListener('mouseleave', scheduleHoverClose)
-    // Clicks and presses on the card don't reach the map.
     L.DomEvent.disableClickPropagation(hoverContent)
     document.addEventListener('keydown', closeOnEscape)
-    // Touch screens emulate hover on tap, which would flash the hover card before the details.
+    // Touch screens emulate hover on tap.
     canHover = window.matchMedia('(hover: hover)').matches
 
     showArea()

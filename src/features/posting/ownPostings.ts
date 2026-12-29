@@ -3,9 +3,9 @@ import { photoUrl } from '@/features/discovery/listing'
 import { accountClient } from '@/supabase'
 import { PHOTO_BUCKET } from './postingDraft'
 
-export type ItemStatus = 'available' | 'taken'
+type ItemStatus = 'available' | 'taken'
 
-export type CollectionReport = { id: string; sendThanks: boolean; reportedAt: Date }
+type CollectionReport = { id: string; sendThanks: boolean; reportedAt: Date }
 
 export type OwnPostingItem = {
   id: string
@@ -13,12 +13,9 @@ export type OwnPostingItem = {
   description?: string
   photoUrl?: string
   status: ItemStatus
-  // The active report, which hides an available item from Explore until it is dismissed. Marking
-  // the item taken keeps it, with its thanks.
   report?: CollectionReport
 }
 
-// A taken item keeps its report, so "taken" wins.
 export function displayStatus(item: OwnPostingItem) {
   if (item.status === 'taken') return 'taken'
   return item.report ? 'reported' : 'available'
@@ -30,21 +27,17 @@ export type OwnPosting = {
   showDisplayName: boolean
   createdAt: Date
   groupPhotoUrl?: string
-  // The Storage paths of the group and item photos, deleted after the posting is withdrawn.
   photoPaths: string[]
   items: OwnPostingItem[]
 }
 
-// `total` also counts postings beyond the newest ones the API returns at once.
 export type OwnPostings = { postings: OwnPosting[]; total: number }
 
-// `userId` is the account the postings belong to; every change is sent as that account.
 export type OwnPostingsState =
   | { status: 'loading' }
   | { status: 'failed' }
   | ({ status: 'loaded'; userId: string } & OwnPostings)
 
-// With the exact pickup spot, which only the editor needs.
 export type EditablePosting = OwnPosting & { pickupLocation: LatLngLiteral }
 
 type ReportRow = {
@@ -90,14 +83,12 @@ function toOwnPosting(row: OwnPostingRow): OwnPosting {
   }
 }
 
-// At most one per item.
 function activeReport([report]: ReportRow[]) {
   if (!report) return undefined
   return { id: report.id, sendThanks: report.send_thanks, reportedAt: new Date(report.created_at) }
 }
 
-// The API returns a geography point as hex: little-endian, SRID 4326, then longitude and latitude
-// as doubles.
+// Hex EWKB: little-endian, SRID 4326, then longitude and latitude as doubles.
 function toLocation(value: string): LatLngLiteral {
   const hex = /^0101000020E6100000([0-9A-F]{32})$/i.exec(value)?.[1]
   if (!hex) throw new Error('Unexpected pickup location format.')
@@ -109,8 +100,7 @@ function toLocation(value: string): LatLngLiteral {
 const COLUMNS =
   'id, pickup_address, show_display_name, group_photo_path, created_at, posting_items (id, title, description, photo_path, status, collection_reports (id, send_thanks, created_at))'
 
-// Dismissed reports are kept, but no longer concern the owner. The filter leaves out only them,
-// never their items.
+// Leaves out only dismissed reports, never their items.
 function selectOwnPostings(userId: string, columns: string, signal: AbortSignal) {
   return accountClient(userId)
     .from('postings')
@@ -133,7 +123,6 @@ export async function fetchOwnPostings(userId: string, signal: AbortSignal): Pro
   return { postings: data.map(toOwnPosting), total: count ?? data.length }
 }
 
-// Undefined when the account has no such posting, including an id that isn't a UUID (22P02).
 export async function fetchOwnPosting(
   userId: string,
   postingId: string,
@@ -148,9 +137,7 @@ export async function fetchOwnPosting(
   return row && { ...toOwnPosting(row), pickupLocation: toLocation(row.pickup_location) }
 }
 
-// Only mark_item_taken can change a status. It answers with the item's id once the item is taken
-// by this call. Any other answer leaves the outcome unknown to the caller, including "already
-// taken" (perhaps in another tab), so callers read the postings again.
+// Any other answer leaves the outcome unknown, so callers read the postings again.
 export async function markItemTaken(userId: string, itemId: string) {
   try {
     const { data, error } = await accountClient(userId).rpc('mark_item_taken', { item_id: itemId })
@@ -160,9 +147,6 @@ export async function markItemTaken(userId: string, itemId: string) {
   }
 }
 
-// dismiss_collection_report answers whether the item is listed again. Only `true` is confirmed; any
-// other answer, including "not listed" because the item was taken meanwhile, means the caller reads
-// the postings again. A repeated dismissal is answered the same way.
 export async function dismissCollectionReport(userId: string, reportId: string) {
   try {
     const { data, error } = await accountClient(userId).rpc('dismiss_collection_report', {
@@ -174,11 +158,9 @@ export async function dismissCollectionReport(userId: string, reportId: string) 
   }
 }
 
-export type WithdrawResult =
-  { status: 'withdrawn'; photosRemoved: boolean } | { status: 'unconfirmed' }
+type WithdrawResult = { status: 'withdrawn'; photosRemoved: boolean } | { status: 'unconfirmed' }
 
-// Reads exactly this posting as its owner, who can always see it while it exists. Only a successful
-// read that finds nothing shows that it is gone.
+// Only a successful read that finds nothing shows that the posting is gone.
 async function isGone(userId: string, postingId: string) {
   try {
     const { data, error } = await accountClient(userId)
@@ -192,9 +174,7 @@ async function isGone(userId: string, postingId: string) {
   }
 }
 
-// Deleting the posting also deletes its items and photo references, which until then keep its
-// photos from being deleted. So photos are deleted only once the posting is known to be gone; when it
-// isn't, they are kept, since the posting may still exist and show them.
+// Photos are deleted only once the posting is known to be gone, since it would still show them.
 export async function withdrawPosting(
   userId: string,
   posting: OwnPosting,
@@ -207,9 +187,7 @@ export async function withdrawPosting(
       .eq('id', posting.id)
       .select('id')
     deleted = !error && data.length === 1
-  } catch {
-    // No answer, so the posting may be gone all the same.
-  }
+  } catch {}
   if (!deleted && !(await isGone(userId, posting.id))) return { status: 'unconfirmed' }
   if (!posting.photoPaths.length) return { status: 'withdrawn', photosRemoved: true }
 
@@ -217,8 +195,7 @@ export async function withdrawPosting(
     const { data, error } = await accountClient(userId)
       .storage.from(PHOTO_BUCKET)
       .remove(posting.photoPaths)
-    // The answer lists only photos deleted now. After a withdrawal found by the check, perhaps made
-    // in another tab, missing ones were deleted before.
+    // After an unclear answer, missing photos may have been deleted before.
     const photosRemoved = !error && (!deleted || data.length === posting.photoPaths.length)
     return { status: 'withdrawn', photosRemoved }
   } catch {

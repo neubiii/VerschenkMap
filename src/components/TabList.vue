@@ -1,9 +1,7 @@
 <script setup lang="ts" generic="T extends string">
 const props = defineProps<{
-  // A badge shows a count and says what it counts to assistive tech.
   tabs: { id: T; label: string; badge?: { count: number; description: string } }[]
   label: string
-  // The panel must have the id `${name}-panel` and be labelled by `${name}-tab-${selected}`.
   name: string
 }>()
 
@@ -90,7 +88,6 @@ function onKeydown(event: KeyboardEvent, index: number) {
   scale: var(--press-scale);
 }
 
-/* All tabs on one line on small phones. */
 @media (width < 28rem) {
   .tabs {
     flex-wrap: nowrap;

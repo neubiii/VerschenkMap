@@ -41,21 +41,16 @@ const { openStep, publish, retryPublish, stopTrying, discardDraft } = posting
 
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 
-// A guest's draft stays usable while signed out and needs a sign-in to publish. An account's draft
-// is hidden from everyone else, signed in or not.
 const ownedByOtherAccount = computed(
   () => !!draftOwner.value && currentUser.value?.id !== draftOwner.value,
 )
 
-// The focused button disappears with its step, so focus moves to the new heading.
 watch(step, () => focusPageHeading(heading.value), { flush: 'post' })
 
-// An error from an earlier attempt may no longer apply once the draft is edited.
 watch(step, () => {
   if (publishState.value.status === 'failed') publishState.value = { status: 'idle' }
 })
 
-// The success message is shown once; coming back starts a new posting.
 onUnmounted(() => {
   if (step.value === 'published') step.value = 'choose'
 })

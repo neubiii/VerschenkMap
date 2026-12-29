@@ -12,7 +12,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  // With the button that opened the dialog, focused again when it closes.
   open: [opener: HTMLElement]
   remove: []
 }>()

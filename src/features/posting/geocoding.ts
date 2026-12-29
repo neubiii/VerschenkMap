@@ -1,21 +1,17 @@
 import type { LatLngLiteral } from 'leaflet'
 import { ADDRESS_MAX_LENGTH, roundLocation } from './postingDraft'
 
-// Geoapify address autocomplete and reverse geocoding. The key ships in the browser bundle, so it is only safe
-// when restricted to the app's origins in Geoapify's project settings (see README).
+// Public in the bundle, so it must be restricted to the app's origins in Geoapify's settings.
 const API_KEY = import.meta.env.VITE_GEOAPIFY_API_KEY
 const API_URL = 'https://api.geoapify.com/v1/geocode'
 const TIMEOUT_MS = 10_000
-// Beyond this, the nearest address found for a pin probably belongs to a different building.
 const NEAREST_ADDRESS_MAX_METRES = 50
 
 export const isGeocodingAvailable = !!API_KEY
 
 export type AddressMatch = {
-  // Ready to use as the pickup address, such as "Musterstraße 1, 68161 Mannheim".
   address: string
   location: LatLngLiteral
-  // Only a street, postcode or town, so the location isn't a specific spot.
   approximate: boolean
 }
 
@@ -39,7 +35,6 @@ function toMatch(result: GeocodingResult): AddressMatch | undefined {
   if (typeof lat !== 'number' || typeof lon !== 'number') return undefined
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return undefined
 
-  // Composed rather than `formatted`, which ends with the country.
   const address =
     joinParts(
       ', ',
@@ -63,7 +58,6 @@ async function request(
 ) {
   if (!API_KEY) throw new Error('Geocoding is not configured.')
   const url = new URL(`${API_URL}/${endpoint}`)
-  // German place names, as on local street signs.
   url.search = new URLSearchParams({
     ...params,
     lang: 'de',
@@ -82,8 +76,6 @@ async function request(
   return data.results.filter(isRecord)
 }
 
-// Suggestions for partly typed text. Germany only, since that's where the app's postings are;
-// `near` only ranks them.
 export async function suggestAddresses(
   query: string,
   near: LatLngLiteral | undefined,

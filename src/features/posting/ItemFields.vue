@@ -2,7 +2,6 @@
 import { DESCRIPTION_MAX_LENGTH, TITLE_MAX_LENGTH } from './postingDraft'
 
 defineProps<{
-  // The title field's id, which the step uses to focus it.
   titleId: string
   titleInvalid: boolean
 }>()

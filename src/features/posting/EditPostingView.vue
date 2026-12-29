@@ -20,7 +20,6 @@ import PostingSteps from './PostingSteps.vue'
 
 const props = defineProps<{ postingId: string }>()
 
-// `userId` is the account the posting belongs to; the changes are sent as that account.
 type State =
   | { status: 'loading' | 'failed' | 'missing' }
   | { status: 'loaded'; userId: string; posting: EditablePosting }
@@ -47,8 +46,8 @@ const step = ref<DraftStep>('edit')
 const notice = ref('')
 const saveError = ref('')
 const saving = ref(false)
-// The latest read. It stays set afterwards, so an answer to a save can tell whether the page still
-// shows the posting it was sent for.
+// Stays set after the read, so a save's answer can tell whether the page still shows its
+// posting.
 let request: AbortController | undefined
 
 const approach = computed<PhotoApproach | undefined>(() => {
@@ -67,7 +66,6 @@ const openUpTo = computed(() =>
   edit.value?.items.every(hasTitle) ? DRAFT_STEPS.length - 1 : FIRST_STEP,
 )
 
-// `undefined` if a newer read, another account or leaving replaced this one.
 async function read(): Promise<EditablePosting | 'missing' | 'failed' | undefined> {
   request?.abort()
   request = undefined
@@ -85,7 +83,6 @@ async function read(): Promise<EditablePosting | 'missing' | 'failed' | undefine
   }
 }
 
-// Resets to loading first, so one account's posting is never shown while another's loads.
 async function load() {
   state.value = { status: 'loading' }
   edit.value = undefined
@@ -97,7 +94,6 @@ async function load() {
   else if (posting && posting !== 'missing') edit.value = toEdit(posting)
 }
 
-// The retry button disappears while loading, so focus moves to the heading.
 function retry() {
   focusPageHeading(heading.value)
   void load()
@@ -138,7 +134,6 @@ async function save(newDisplayName?: string) {
     return
   }
 
-  // Reading the posting again shows what is stored. Only the changes it doesn't have stay unsaved.
   const posting = await read()
   if (posting === undefined) return
   saving.value = false
@@ -163,7 +158,6 @@ async function save(newDisplayName?: string) {
 }
 
 function confirmLeaving() {
-  // Signed out already: the changes belong to an account that is no longer here.
   if (!currentUser.value || !hasUnsaved.value) return true
   return window.confirm(
     saving.value
@@ -176,7 +170,6 @@ onBeforeRouteLeave(confirmLeaving)
 onBeforeRouteUpdate((to, from) => to.path === from.path || confirmLeaving())
 provide(confirmLogOutKey, confirmLeaving)
 
-// Reloading or closing the tab. Browsers show their own text.
 function onBeforeUnload(event: BeforeUnloadEvent) {
   event.preventDefault()
 }
@@ -186,17 +179,14 @@ watch(hasUnsaved, (value) => {
   else window.removeEventListener('beforeunload', onBeforeUnload)
 })
 
-// As in PostingView: the focused button disappears with its step.
 watch(step, () => focusPageHeading(heading.value), { flush: 'post' })
 
-// Messages about an earlier save may no longer apply once the posting is edited.
 watch(step, () => {
   notice.value = saveError.value = ''
 })
 
 watch([() => currentUser.value?.id, () => props.postingId], load, { immediate: true })
 
-// Covers signing out here or in another tab, and a session that can no longer be refreshed.
 watch(currentUser, (user) => {
   if (!user) router.replace({ name: 'sign-in', query: { redirect: route.path } })
 })
@@ -293,7 +283,6 @@ onBeforeUnmount(() => {
           >
             <template #exit><ExitEditing /></template>
             <template #action="{ submit, nameReady }">
-              <!-- aria-disabled rather than disabled, so the button keeps focus while saving. -->
               <button
                 class="button button-primary"
                 type="button"

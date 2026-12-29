@@ -3,7 +3,6 @@ import { loadEnv, type Plugin } from 'vite'
 const SERVER_ONLY = ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']
 const PRIVILEGED_NAME = /CLOUDFLARE|SECRET|SERVICE_ROLE/i
 
-// The role a legacy Supabase key, or any other Supabase token, grants.
 function jwtRole(token: string) {
   try {
     const payload: unknown = JSON.parse(
@@ -79,8 +78,7 @@ function findProblems(exposed: Record<string, unknown>, serverValues: string[]) 
   return problems
 }
 
-// Runs before Vite serves or builds anything, since a check in the app would itself ship with the
-// credential. Guards against configuration mistakes only; access is enforced by the database.
+// Runs in Vite, since a check in the app would itself ship with the credential.
 export function checkClientEnv(): Plugin {
   return {
     name: 'check-client-env',

@@ -12,9 +12,7 @@ const STEP_LABELS: Record<DraftStep, string> = {
 
 const props = defineProps<{
   step: PostingStep
-  // The index of the last step that can be opened directly.
   openUpTo: number
-  // The index of the first one, when earlier steps can't be opened.
   openFrom?: number
   locked: boolean
 }>()
@@ -120,7 +118,6 @@ button.step-content:active {
   scale: var(--press-scale);
 }
 
-/* The line from the previous step: dashed until this step is reached. */
 .step + .step::before {
   position: absolute;
   top: calc(var(--mark-size) / 2);
