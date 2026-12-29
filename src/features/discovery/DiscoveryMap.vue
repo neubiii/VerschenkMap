@@ -5,54 +5,44 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  shallowReactive,
   shallowRef,
   useTemplateRef,
   watch,
 } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRouter } from 'vue-router'
 import * as L from 'leaflet'
-import {
-  BookmarkCheckIcon,
-  BookmarkIcon,
-  ClockIcon,
-  ExternalLinkIcon,
-  MapPinIcon,
-  PackageIcon,
-  SignpostIcon,
-  UserIcon,
-} from '@lucide/vue'
+import { PackageIcon, RotateCwIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
 import { useAuthStore } from '@/features/auth/authStore'
 import { supabase } from '@/supabase'
-import { fetchOwnPostingIds, removesItem, reportCollection } from './collectionReport'
-import type { DiscoveryRadius } from './discoveryRadius'
-import { fetchNearbyPostings, withoutItems, type ListingItem, type Posting } from './listing'
 import {
-  hoverCard,
-  markerContent,
-  markerLabel,
-  postingPreview,
-  previewTitle,
+  fetchOwnPostingIds,
+  removesItem,
+  reportCollection,
   reportMessage,
   reportTracker,
-  type IconName,
-  type PreviewOptions,
+} from './collectionReport'
+import { DEFAULT_DISCOVERY_RADIUS, type DiscoveryRadius } from './discoveryRadius'
+import { fetchNearbyPostings, withoutItems, type ListingItem, type Posting } from './listing'
+import MapToolbar from './MapToolbar.vue'
+import PostingCard from './PostingCard.vue'
+import PostingDetails from './PostingDetails.vue'
+import PostingDialog from './PostingDialog.vue'
+import { daysSince, markerLabel, postingTitle } from './postingText'
+import SavePosting from './SavePosting.vue'
+import {
+  fetchSavedPostingIds,
+  removeSavedPosting,
+  savePosting,
   type SaveChange,
-  type SaveControl,
-} from './postingPreview'
-import { fetchSavedPostingIds, removeSavedPosting, savePosting } from './savedPostings'
+  type SaveState,
+} from './savedPostings'
 import { unseenSaveAccount } from './unseenSave'
 
 const props = defineProps<{
-  radius: DiscoveryRadius
   search: string
-}>()
-
-const emit = defineEmits<{
-  // Undefined while no result is shown: loading, failed or not configured.
-  postingsShown: [count: number | undefined]
 }>()
 
 // Coarse positioning is enough for a discovery area of a few kilometres and resolves faster than
@@ -92,13 +82,15 @@ const LISTINGS_MESSAGES: Record<Exclude<ListingsState['status'], 'loaded'>, stri
 }
 
 const { currentUser } = storeToRefs(useAuthStore())
-const router = useRouter()
 const container = useTemplateRef<HTMLDivElement>('container')
-const icons = useTemplateRef<HTMLSpanElement>('icons')
+const markerIcon = useTemplateRef<HTMLSpanElement>('markerIcon')
+const radius = ref<DiscoveryRadius>(DEFAULT_DISCOVERY_RADIUS)
+const canZoomIn = ref(true)
+const canZoomOut = ref(true)
 const status = ref<LocationStatus>('locating')
 const message = computed(() => STATUS_MESSAGES[status.value])
 const listings = shallowRef<ListingsState>({ status: supabase ? 'loading' : 'unconfigured' })
-// The outcome of a report whose preview had closed by the time it was answered.
+// The outcome of a report whose details had closed by the time it was answered.
 const reportNotice = ref('')
 const normalizedSearch = computed(() => props.search.trim().toLowerCase())
 // The search filters the fetched postings locally, so typing never sends a request. A posting
@@ -115,28 +107,32 @@ const matchingPostings = computed(() => {
     ),
   )
 })
+// From the same list as the markers, so the toolbar counts what the map shows.
+const postingCount = computed(() =>
+  listings.value.status === 'loaded' ? matchingPostings.value.length : undefined,
+)
 const listingsMessage = computed(() => {
   const state = listings.value
   if (state.status !== 'loaded') return LISTINGS_MESSAGES[state.status]
   return state.postings.length === 0 ? 'No free items in this area right now.' : ''
 })
 // Only in a loaded area with postings, where no other listings message applies. Not announced: it
-// changes with every keystroke, while the header's count already announces each change in the
+// changes with every keystroke, while the toolbar's count already announces each change in the
 // number of matches.
 const searchFeedback = computed(() => {
   if (listingsMessage.value || !normalizedSearch.value) return ''
-  const count = matchingPostings.value.length
-  const search = `your search “${props.search.trim()}”.`
-  if (count === 0) return `No postings match ${search}`
-  return `${count} ${count === 1 ? 'posting matches' : 'postings match'} ${search}`
+  if (matchingPostings.value.length > 0) return ''
+  return `No postings match your search “${props.search.trim()}”.`
 })
 
-const POPUP_OPTIONS: L.PopupOptions = { className: 'listing-popup', minWidth: 240, maxWidth: 260 }
 // More than half a marker, so markers at the edge of the area stay fully visible.
 const FIT_PADDING: L.PointTuple = [24, 24]
 // Spherical earth radius used by Leaflet's distance calculations.
 const EARTH_RADIUS = 6_371_000
 const RING_POINTS = 128
+// Time to move the pointer from a marker into its card, and to pass over other markers on the way.
+const HOVER_DELAY = 250
+const CARD_MARGIN = 8
 const WORLD: L.LatLngTuple[] = [
   [90, -180],
   [90, 180],
@@ -152,35 +148,33 @@ let discoveryCircle: L.Polygon | undefined
 let listingMarkers: L.LayerGroup | undefined
 // One marker per loaded posting, by posting id, whether or not the search currently shows it.
 let markers = new Map<string, L.Marker>()
-// One shared hover preview; it is non-interactive, so it can close as soon as the pointer leaves.
-let hoverPreview: L.Tooltip | undefined
+// The hover card: Leaflet positions it and Vue renders the content into its element.
+const hoverContent = document.createElement('div')
+let hoverCard: L.Tooltip | undefined
+let hoverTimer: number | undefined
 let canHover = false
 let discoveryCenter = L.latLng(DEVELOPMENT_CENTER)
 let markerSize = 0
-// Previews point at the marker's top edge. Leaflet reads this point each time it positions a
-// preview, so updating it in place follows the marker size.
-const previewAnchor = L.point(0, 0)
 // The nearby_postings request in flight, aborted when a newer one starts or the map unmounts.
 let listingsRequest: AbortController | undefined
 // Items reported, or found no longer listed, since the current read started. A read that started
 // before a report was stored may still return its item, so they are removed from its results too.
 const unlistedItems = new Set<string>()
 const trackReport = reportTracker()
-// The signed-in account's postings, whose previews offer no report. Until they load, or if they
+// The signed-in account's postings, whose details offer no report. Until they load, or if they
 // can't, the report is offered and report_collection refuses it.
-let ownPostings: { userId: string; ids: Set<string> } | undefined
-// The signed-in account's saved postings. `ids` stays undefined while they load, or if they can't,
-// so their state is unknown rather than unsaved. Confirmed changes win over `ids`, which may come
-// from a read that started before them.
+const ownPostings = shallowRef<{ userId: string; ids: Set<string> }>()
+// The signed-in account's saved postings. Confirmed changes win over `ids`, which may come from a
+// read that started before them.
 type SavedIds = {
   userId: string
-  ids?: Set<string>
+  status: 'loading' | 'unknown' | 'loaded'
+  ids: Set<string>
   changes: Map<string, boolean>
-  loaded: Promise<void>
 }
-let savedIds: SavedIds | undefined
-// Saves and removals not answered yet, by account and posting, for previews reopened meanwhile.
-const pendingSaves = new Map<string, SaveChange>()
+const savedIds = shallowRef<SavedIds>()
+// Saves and removals not answered yet, by account and posting, for details reopened meanwhile.
+const pendingSaves = shallowReactive(new Map<string, SaveChange>())
 // Set while setDiscoveryArea's fitBounds runs, so its zoom isn't taken for the visitor's. An
 // animated fit starts zooming a frame later, so this lasts until the fit's moveend.
 let fittingArea = false
@@ -199,20 +193,22 @@ function resizeMarkers(zoom: number) {
   if (!map || size === markerSize) return
   markerSize = size
   map.getContainer().style.setProperty('--marker-size', `${size}px`)
-  previewAnchor.y = -size / 2
 }
 
-function icon(name: IconName) {
-  return icons.value?.querySelector(`[data-icon="${name}"]`)?.cloneNode(true) ?? ''
-}
-
+// Built with DOM nodes, since Leaflet creates markers outside Vue's rendering.
 function listingIcon(posting: Posting) {
+  const days = daysSince(posting.createdAt)
+  const age = document.createElement('span')
+  age.className = 'listing-age'
+  age.textContent = days === 0 ? 'Today' : `${days}d ago`
+  const content = document.createElement('span')
+  content.className = 'listing-marker'
+  content.append(markerIcon.value?.firstElementChild?.cloneNode(true) ?? '', age)
   return L.divIcon({
-    html: markerContent(posting, icon),
+    html: content,
     className: 'listing-icon',
     // Unset so CSS sizes and centres the icon; see resizeMarkers.
     iconSize: undefined,
-    popupAnchor: previewAnchor,
   })
 }
 
@@ -225,14 +221,6 @@ function approximateLocation(position: L.LatLngLiteral) {
   const distance =
     meters < 950 ? `${Math.round(meters / 100) * 100} m` : `${(meters / 1000).toFixed(1)} km`
   return `About ${distance} ${from}`
-}
-
-function showHoverPreview(marker: L.Marker, posting: Posting) {
-  if (!map || !hoverPreview || !canHover || marker.isPopupOpen()) return
-  const card = hoverCard(posting, approximateLocation(posting.position), icon)
-  hoverPreview.setLatLng(marker.getLatLng()).setContent(card).openOn(map)
-  // A visual shortcut only; the marker's label and the selected preview carry the same information.
-  hoverPreview.getElement()?.setAttribute('aria-hidden', 'true')
 }
 
 function listedOnly(postings: Posting[]) {
@@ -253,6 +241,73 @@ function currentPosting(posting: Posting) {
   return currentPostings.value.get(posting.id) ?? posting
 }
 
+const hoveredId = ref<string>()
+const hoveredPosting = computed(() => currentPostings.value.get(hoveredId.value ?? ''))
+
+// The posting whose details are open, as the account signed in when they were opened. Closes when
+// the account changes, its last item is reported or new results are read.
+const selected = shallowRef<{ id: string; userId?: string }>()
+const selectedPosting = computed(() => {
+  const selection = selected.value
+  if (!selection || selection.userId !== currentUser.value?.id) return undefined
+  return currentPostings.value.get(selection.id)
+})
+
+function closeHoverCard() {
+  clearTimeout(hoverTimer)
+  hoveredId.value = undefined
+  hoverCard?.close()
+}
+
+// Above the marker, or below it where there is more room, and always inside the map's sides.
+function placeHoverCard(card: L.Tooltip, position: L.LatLngLiteral) {
+  if (!map) return
+  const { x, y } = map.latLngToContainerPoint(position)
+  const size = map.getSize()
+  const halfWidth = hoverContent.offsetWidth / 2 + CARD_MARGIN
+  const above = y - markerSize / 2 - CARD_MARGIN
+  const fitsAbove = hoverContent.offsetHeight <= above || above >= size.y / 2
+  const shift = Math.max(halfWidth, Math.min(x, size.x - halfWidth)) - x
+  card.options.direction = fitsAbove ? 'top' : 'bottom'
+  card.options.offset = [shift, fitsAbove ? -markerSize / 2 : markerSize / 2]
+  card.update()
+}
+
+async function showHoverCard(id: string) {
+  clearTimeout(hoverTimer)
+  hoveredId.value = id
+  await nextTick()
+  const posting = hoveredPosting.value
+  if (!map || !hoverCard || !posting || posting.id !== id) return
+  hoverCard.setLatLng(posting.position).openOn(map)
+  // It holds a button, so it isn't a tooltip to assistive tech.
+  hoverCard.getElement()?.removeAttribute('role')
+  placeHoverCard(hoverCard, posting.position)
+}
+
+function markerEntered(id: string) {
+  if (!canHover) return
+  clearTimeout(hoverTimer)
+  if (hoveredId.value === id) return
+  if (hoveredId.value) hoverTimer = window.setTimeout(() => void showHoverCard(id), HOVER_DELAY)
+  else void showHoverCard(id)
+}
+
+function scheduleHoverClose() {
+  clearTimeout(hoverTimer)
+  hoverTimer = window.setTimeout(closeHoverCard, HOVER_DELAY)
+}
+
+function keepHoverCard() {
+  clearTimeout(hoverTimer)
+}
+
+function openDetails(id: string) {
+  closeHoverCard()
+  reportNotice.value = ''
+  selected.value = { id, userId: currentUser.value?.id }
+}
+
 // Updates the results without reading them again, so the map, radius and search stay as they are;
 // the markers and the count follow from the results.
 async function sendReport(
@@ -270,149 +325,111 @@ async function sendReport(
     }
   }
   await nextTick()
-  // An open preview shows the outcome itself, and it is never shown to an account signed in since.
-  if (!markers.get(postingId)?.isPopupOpen() && currentUser.value?.id === userId) {
+  // Open details show the outcome itself, and it is never shown to an account signed in since.
+  if (selectedPosting.value?.id !== postingId && currentUser.value?.id === userId) {
     reportNotice.value = reportMessage(outcome, item, sendThanks)
   }
   return outcome
 }
 
 async function loadOwnPostings(userId: string | undefined) {
-  ownPostings = undefined
+  ownPostings.value = undefined
   if (!userId) return
   try {
     const ids = await fetchOwnPostingIds(userId)
-    if (currentUser.value?.id === userId) ownPostings = { userId, ids }
+    if (currentUser.value?.id === userId) ownPostings.value = { userId, ids }
   } catch {}
 }
 
-function loadSavedIds(userId: string | undefined) {
-  savedIds = undefined
+async function loadSavedIds(userId: string | undefined) {
+  savedIds.value = undefined
   if (!userId) return
-  const account: SavedIds = { userId, changes: new Map(), loaded: Promise.resolve() }
-  account.loaded = fetchSavedPostingIds(userId).then(
-    (ids) => {
-      account.ids = ids
-    },
-    () => {},
-  )
-  savedIds = account
+  const account: SavedIds = shallowReactive({
+    userId,
+    status: 'loading',
+    ids: new Set<string>(),
+    changes: shallowReactive(new Map<string, boolean>()),
+  })
+  savedIds.value = account
+  try {
+    account.ids = await fetchSavedPostingIds(userId)
+    account.status = 'loaded'
+  } catch {
+    account.status = 'unknown'
+  }
 }
 
 // Looked up each time: signing in again replaces the account's saved postings with a new read.
 function savedAccount(userId: string) {
-  return savedIds?.userId === userId ? savedIds : undefined
+  return savedIds.value?.userId === userId ? savedIds.value : undefined
 }
 
-function saveControl(userId: string, postingId: string): SaveControl {
+function saveState(userId: string, postingId: string): SaveState {
+  const account = savedAccount(userId)
+  if (!account) return 'loading'
+  const changed = account.changes.get(postingId)
+  if (changed === undefined && account.status !== 'loaded') return account.status
+  return (changed ?? account.ids.has(postingId)) ? 'saved' : 'unsaved'
+}
+
+function changeSaved(userId: string, postingId: string, save: boolean) {
   const key = `${userId}/${postingId}`
-  return {
-    saved: () => {
-      const account = savedAccount(userId)
-      return account?.changes.get(postingId) ?? account?.ids?.has(postingId)
-    },
-    loaded: savedAccount(userId)?.loaded ?? Promise.resolve(),
-    pending: () => pendingSaves.get(key),
-    change: (save) => {
-      const outcome = (save ? savePosting : removeSavedPosting)(userId, postingId).then(
-        (answer) => {
-          const account = savedAccount(userId)
-          if (answer.status === 'saved') {
-            account?.changes.set(postingId, true)
-            // A late answer for an account signed out since never replaces the current one's dot.
-            if (currentUser.value?.id === userId) unseenSaveAccount.value = userId
-          }
-          if (answer.status === 'removed') account?.changes.set(postingId, false)
-          return answer
-        },
-      )
-      const pending = { save, outcome }
-      pendingSaves.set(key, pending)
-      void outcome.finally(() => {
-        if (pendingSaves.get(key) === pending) pendingSaves.delete(key)
-      })
-      return pending
-    },
-  }
+  const outcome = (save ? savePosting : removeSavedPosting)(userId, postingId).then((answer) => {
+    const account = savedAccount(userId)
+    if (answer.status === 'saved') {
+      account?.changes.set(postingId, true)
+      // A late answer for an account signed out since never replaces the current one's dot.
+      if (currentUser.value?.id === userId) unseenSaveAccount.value = userId
+    }
+    if (answer.status === 'removed') account?.changes.set(postingId, false)
+    return answer
+  })
+  const pending = { save, outcome }
+  pendingSaves.set(key, pending)
+  void outcome.finally(() => {
+    if (pendingSaves.get(key) === pending) pendingSaves.delete(key)
+  })
 }
 
-// Guests get one sign-in link for both saving and reporting.
-function previewOptions(posting: Posting): PreviewOptions {
-  const distance = approximateLocation(posting.position)
-  const userId = currentUser.value?.id
-  if (!userId) {
-    const signIn = { name: 'sign-in', query: { redirect: '/' } }
-    return {
-      distance,
-      signIn: { href: router.resolve(signIn).href, open: () => void router.push(signIn) },
-    }
-  }
-  const own = ownPostings?.userId === userId && ownPostings.ids.has(posting.id)
+const details = computed(() => {
+  const posting = selectedPosting.value
+  if (!posting) return undefined
+  const userId = selected.value?.userId
+  const own =
+    !!userId && ownPostings.value?.userId === userId && ownPostings.value.ids.has(posting.id)
   return {
-    distance,
-    save: saveControl(userId, posting.id),
-    report: own
-      ? undefined
-      : trackReport(userId, (item, sendThanks) => sendReport(userId, posting.id, item, sendThanks)),
+    posting,
+    userId,
+    own,
+    distance: approximateLocation(posting.position),
+    report:
+      userId && !own
+        ? trackReport(userId, (item, thanks) => sendReport(userId, posting.id, item, thanks))
+        : undefined,
   }
-}
+})
 
 function listingMarker(posting: Posting) {
   const marker = L.marker(posting.position, { icon: listingIcon(posting), keyboard: true })
-  // A function, so the posting age and its items are current whenever the preview opens.
-  marker.bindPopup(() => {
-    const shown = currentPosting(posting)
-    return postingPreview(shown, icon, previewOptions(shown))
-  }, POPUP_OPTIONS)
   marker.on({
     // Leaflet creates the marker's element, with role="button" and tabindex, only once the marker
     // is on a map that has a view, so it doesn't exist before this event.
     add: () => {
       const button = marker.getElement()
       button?.setAttribute('aria-label', markerLabel(currentPosting(posting)))
-      button?.setAttribute('aria-expanded', 'false')
+      button?.setAttribute('aria-haspopup', 'dialog')
     },
-    mouseover: () => showHoverPreview(marker, currentPosting(posting)),
-    mouseout: () => hoverPreview?.close(),
-    // Leaflet opens popups with Enter only; buttons also activate with Space.
+    mouseover: () => markerEntered(posting.id),
+    mouseout: scheduleHoverClose,
+    click: () => openDetails(posting.id),
+    // The marker is a div, so it doesn't activate from the keyboard by itself.
     keydown: ({ originalEvent }) => {
-      if (originalEvent.key !== ' ') return
+      if (originalEvent.key !== 'Enter' && originalEvent.key !== ' ') return
       originalEvent.preventDefault()
-      marker.togglePopup()
-    },
-    popupopen: ({ popup }) => {
-      hoverPreview?.close()
-      reportNotice.value = ''
-      const button = marker.getElement()
-      button?.setAttribute('aria-expanded', 'true')
-      const container = popup.getElement()
-      if (!container) return
-      container.setAttribute('role', 'dialog')
-      container.setAttribute('aria-label', previewTitle(currentPosting(posting)))
-      container.tabIndex = -1
-      // Selecting a marker leaves focus on it; moving focus into the preview lets screen readers
-      // read it and keeps Tab order next to the close button. preventScroll stops the browser
-      // from scrolling Leaflet's overflow-hidden container.
-      if (document.activeElement === button) container.focus({ preventScroll: true })
-    },
-    popupclose: ({ popup }) => {
-      const button = marker.getElement()
-      button?.setAttribute('aria-expanded', 'false')
-      // Closing from inside the preview (close button or Escape) would otherwise drop focus to
-      // the page. Leaflet fades the popup out, so it is still in the DOM here. Without an element
-      // the marker has left the map, as when its posting's last item was reported.
-      if (popup.getElement()?.contains(document.activeElement)) {
-        ;(button ?? container.value)?.focus({ preventScroll: true })
-      }
+      openDetails(posting.id)
     },
   })
   return marker
-}
-
-// Leaflet closes popups on Escape only while the map container itself has focus, not a marker or
-// the preview.
-function closePreview() {
-  map?.closePopup()
 }
 
 // The outline and the shading's hole share these points, so their edges always line up. Within a few
@@ -429,7 +446,7 @@ function circleRing(center: L.LatLng, radius: number) {
   })
 }
 
-// Markers that still match stay on the map, so their open preview and focus survive typing.
+// Markers that still match stay on the map, so their focus survives typing.
 function showMatchingMarkers(matching: Posting[]) {
   if (!listingMarkers) return
   const shown = new Map(matching.map((posting) => [posting.id, posting]))
@@ -443,20 +460,17 @@ function showMatchingMarkers(matching: Posting[]) {
         listingMarkers.addLayer(marker)
       }
     } else if (listingMarkers.hasLayer(marker)) {
-      // Removing a marker closes its popup, but not the hover preview the pointer may have left on it.
-      hoverPreview?.close()
+      if (hoveredId.value === id) closeHoverCard()
       listingMarkers.removeLayer(marker)
     }
   }
-  // Emitted from the same list the markers come from, so the header counts what the map shows.
-  emit('postingsShown', listings.value.status === 'loaded' ? matching.length : undefined)
 }
 
 // Markers of the previous area are removed at once, so the map and the count never show postings
 // from a different area or radius than the one requested.
 async function showListings() {
   if (!listingMarkers) return
-  hoverPreview?.close()
+  closeHoverCard()
   listingMarkers.clearLayers()
   markers = new Map()
   listingsRequest?.abort()
@@ -470,7 +484,7 @@ async function showListings() {
   listings.value = { status: 'loading' }
   let postings: Posting[]
   try {
-    postings = await fetchNearbyPostings(discoveryCenter, props.radius, request.signal)
+    postings = await fetchNearbyPostings(discoveryCenter, radius.value, request.signal)
   } catch {
     if (request === listingsRequest) listings.value = { status: 'failed' }
     return
@@ -494,12 +508,18 @@ function retryListings() {
 function setDiscoveryArea(center: L.LatLng) {
   if (!map || !outsideShade || !discoveryCircle) return
   discoveryCenter = center
-  const ring = circleRing(center, props.radius)
+  const ring = circleRing(center, radius.value)
   outsideShade.setLatLngs([WORLD, ring])
   discoveryCircle.setLatLngs(ring)
   void showListings()
   fittingArea = true
-  map.fitBounds(center.toBounds(props.radius * 2), { padding: FIT_PADDING })
+  map.fitBounds(center.toBounds(radius.value * 2), { padding: FIT_PADDING })
+}
+
+function updateZoomLimits() {
+  if (!map) return
+  canZoomIn.value = map.getZoom() < map.getMaxZoom()
+  canZoomOut.value = map.getZoom() > map.getMinZoom()
 }
 
 // The visitor's own drag, zoom or arrow-key pan while their location is pending. A late location
@@ -525,29 +545,49 @@ function showLocationError(error: GeolocationPositionError) {
   else status.value = 'unavailable'
 }
 
-watch(
-  () => props.radius,
-  () => setDiscoveryArea(discoveryCenter),
-)
+watch(radius, () => setDiscoveryArea(discoveryCenter))
 
 watch(matchingPostings, showMatchingMarkers)
 
-// An open preview offers saving and reporting as the account signed in when it opened.
 watch(
   () => currentUser.value?.id,
   (userId) => {
-    closePreview()
     reportNotice.value = ''
     void loadOwnPostings(userId)
-    loadSavedIds(userId)
+    void loadSavedIds(userId)
   },
   { immediate: true },
 )
 
+// Focus returns to the marker, or to the map if the posting is gone from it.
+watch(
+  selectedPosting,
+  (posting, before) => {
+    if (posting || !before) return
+    selected.value = undefined
+    const target = markers.get(before.id)?.getElement() ?? container.value
+    target?.focus({ preventScroll: true })
+  },
+  { flush: 'post' },
+)
+
+watch(
+  () => selectedPosting.value?.id ?? hoveredId.value,
+  (active, before) => {
+    if (before) markers.get(before)?.getElement()?.classList.remove('listing-active')
+    if (active) markers.get(active)?.getElement()?.classList.add('listing-active')
+  },
+)
+
+// Dismisses the hover card without moving the pointer, wherever the focus is.
+function closeOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape') closeHoverCard()
+}
+
 onMounted(() => {
   if (!container.value) return
 
-  map = L.map(container.value)
+  map = L.map(container.value, { zoomControl: false })
   addOsmTiles(map)
   // Non-interactive, so drags and zooms pass through both layers to the map.
   outsideShade = L.polygon([], {
@@ -561,13 +601,14 @@ onMounted(() => {
     className: 'discovery-circle',
   }).addTo(map)
   listingMarkers = L.layerGroup().addTo(map)
-  // Registered before any preview opens, so the anchor is updated before previews reposition.
   // `zoomanim` covers animated zooms, `zoom` the rest.
   map.on('zoomanim', ({ zoom }) => resizeMarkers(zoom))
   map.on('zoom', ({ target }) => resizeMarkers(target.getZoom()))
+  map.on('zoomend', updateZoomLimits)
   // Only drags, zooms and arrow-key pans count as the visitor's navigation. movestart isn't used,
   // because resizing the map fires it too.
   map.on('dragstart', stopLocating)
+  map.on('dragstart zoomstart', closeHoverCard)
   map.on('zoomstart', () => {
     if (!fittingArea) stopLocating()
   })
@@ -575,13 +616,12 @@ onMounted(() => {
   map.on('keydown', ({ originalEvent }) => {
     if (originalEvent.key.startsWith('Arrow')) stopLocating()
   })
-  hoverPreview = L.tooltip({
-    direction: 'top',
-    offset: previewAnchor,
-    opacity: 1,
-    className: 'listing-tooltip',
-  })
-  // Touch screens emulate hover on tap, which would flash the hover preview before the popup.
+  hoverCard = L.tooltip({ interactive: true, opacity: 1, className: 'listing-tooltip' })
+  hoverCard.setContent(hoverContent)
+  // Clicks and presses on the card don't reach the map.
+  L.DomEvent.disableClickPropagation(hoverContent)
+  document.addEventListener('keydown', closeOnEscape)
+  // Touch screens emulate hover on tap, which would flash the hover card before the details.
   canHover = window.matchMedia('(hover: hover)').matches
   setDiscoveryArea(discoveryCenter)
 
@@ -599,54 +639,100 @@ onMounted(() => {
 onBeforeUnmount(() => {
   listingsRequest?.abort()
   listingsRequest = undefined
+  clearTimeout(hoverTimer)
+  document.removeEventListener('keydown', closeOnEscape)
   map?.remove()
   map = undefined
   outsideShade = undefined
   discoveryCircle = undefined
   listingMarkers = undefined
   markers = new Map()
-  hoverPreview = undefined
+  hoverCard = undefined
 })
 </script>
 
 <template>
   <div class="discovery">
-    <div
-      ref="container"
-      class="discovery-map"
-      role="region"
-      aria-label="Map"
-      @keydown.esc="closePreview"
-    ></div>
-    <!-- Cloned into markers and previews, which Leaflet creates outside Vue's rendering. -->
-    <span ref="icons" hidden>
-      <PackageIcon data-icon="item" :size="16" aria-hidden="true" />
-      <ClockIcon data-icon="age" :size="14" aria-hidden="true" />
-      <MapPinIcon data-icon="distance" :size="14" aria-hidden="true" />
-      <SignpostIcon data-icon="address" :size="14" aria-hidden="true" />
-      <UserIcon data-icon="poster" :size="14" aria-hidden="true" />
-      <BookmarkIcon data-icon="save" :size="16" aria-hidden="true" />
-      <BookmarkCheckIcon data-icon="saved" :size="16" aria-hidden="true" />
-      <ExternalLinkIcon data-icon="external" :size="16" aria-hidden="true" />
-    </span>
-    <div class="map-notices">
-      <!-- Always rendered so screen readers announce status changes; once located there is no
-        fallback to point out, so the text stays available only to assistive tech. -->
-      <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
-        {{ message }}
-      </p>
-      <div :class="{ 'map-notice': listingsMessage || searchFeedback || reportNotice }">
-        <p class="listings-message" role="status">{{ listingsMessage }}</p>
-        <p class="listings-message" role="status">{{ reportNotice }}</p>
-        <p v-if="searchFeedback" class="listings-message">{{ searchFeedback }}</p>
-        <button
-          v-if="listings.status === 'failed'"
-          class="button notice-action"
-          type="button"
-          @click="retryListings"
+    <MapToolbar
+      v-model:radius="radius"
+      :posting-count="postingCount"
+      :searching="!!normalizedSearch"
+      :can-zoom-in="canZoomIn"
+      :can-zoom-out="canZoomOut"
+      @zoom-in="map?.zoomIn()"
+      @zoom-out="map?.zoomOut()"
+    />
+    <div class="map-area">
+      <div ref="container" class="discovery-map" role="region" aria-label="Map"></div>
+      <!-- Cloned into markers, which Leaflet creates outside Vue's rendering. -->
+      <span ref="markerIcon" hidden><PackageIcon :size="16" aria-hidden="true" /></span>
+
+      <Teleport :to="hoverContent">
+        <div
+          v-if="hoveredPosting"
+          class="hover-card"
+          @mouseenter="keepHoverCard"
+          @mouseleave="scheduleHoverClose"
         >
-          Try again
-        </button>
+          <PostingCard
+            :posting="hoveredPosting"
+            :place="approximateLocation(hoveredPosting.position)"
+            @open="openDetails(hoveredPosting.id)"
+          />
+        </div>
+      </Teleport>
+
+      <PostingDialog
+        v-if="details"
+        :key="details.posting.id"
+        :label="postingTitle(details.posting)"
+        @close="selected = undefined"
+      >
+        <PostingDetails
+          :posting="details.posting"
+          :own="details.own"
+          :distance="details.distance"
+          :report="details.report"
+          @close="selected = undefined"
+        >
+          <template #actions>
+            <SavePosting
+              v-if="details.userId"
+              :state="saveState(details.userId, details.posting.id)"
+              :pending="pendingSaves.get(`${details.userId}/${details.posting.id}`)"
+              @change="changeSaved(details.userId, details.posting.id, $event)"
+            />
+            <RouterLink
+              v-else
+              class="button button-secondary"
+              :to="{ name: 'sign-in', query: { redirect: '/' } }"
+            >
+              Sign in to save or report
+            </RouterLink>
+          </template>
+        </PostingDetails>
+      </PostingDialog>
+
+      <div class="map-notices">
+        <!-- Always rendered so screen readers announce status changes; once located there is no
+        fallback to point out, so the text stays available only to assistive tech. -->
+        <p role="status" :class="status === 'located' ? 'visually-hidden' : 'map-notice'">
+          {{ message }}
+        </p>
+        <div :class="{ 'map-notice': listingsMessage || searchFeedback || reportNotice }">
+          <p class="listings-message" role="status">{{ listingsMessage }}</p>
+          <p class="listings-message" role="status">{{ reportNotice }}</p>
+          <p v-if="searchFeedback" class="listings-message">{{ searchFeedback }}</p>
+          <button
+            v-if="listings.status === 'failed'"
+            class="button button-secondary notice-action"
+            type="button"
+            @click="retryListings"
+          >
+            <RotateCwIcon :size="18" aria-hidden="true" />
+            Try again
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -654,6 +740,16 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .discovery {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+
+.map-area {
   position: relative;
   display: grid;
 }
@@ -663,7 +759,17 @@ onBeforeUnmount(() => {
   --marker-size: 30px;
 
   isolation: isolate;
+  font-family: inherit;
   background: var(--color-canvas);
+}
+
+/* Drawn over the map, whose tiles would cover its own outline. */
+.map-area:has(> .discovery-map:focus-visible)::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: '';
+  border: 2px solid var(--color-ink);
 }
 
 /* CSS overrides the SVG attributes Leaflet sets, so these layers can use the colour tokens. */
@@ -673,10 +779,16 @@ onBeforeUnmount(() => {
 }
 
 .discovery-map :deep(.discovery-circle) {
-  stroke: var(--color-marker-item);
-  stroke-opacity: 0.6;
+  stroke: var(--color-ink);
+  stroke-opacity: 0.55;
   stroke-width: 2;
   stroke-dasharray: 6 6;
+}
+
+/* Above overlapping markers; Leaflet sets z-index inline. */
+.discovery-map :deep(.listing-icon:focus-visible),
+.discovery-map :deep(.listing-active) {
+  z-index: 10000 !important;
 }
 
 /* Leaflet creates marker elements outside this template, so they need :deep(). Negative margins
@@ -693,11 +805,35 @@ onBeforeUnmount(() => {
   place-items: center;
   width: 100%;
   height: 100%;
-  color: var(--color-surface);
-  background: var(--color-marker-item);
-  border: 2px solid var(--color-surface);
+  color: var(--color-black);
+  background: var(--color-accent);
+  border: 1px solid var(--color-black);
   border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+  transition:
+    box-shadow var(--transition),
+    transform var(--transition);
+}
+
+.discovery-map :deep(.listing-icon:hover .listing-marker),
+.discovery-map :deep(.listing-active .listing-marker) {
+  transform: scale(1.15);
+}
+
+.discovery-map :deep(.listing-active .listing-marker) {
+  box-shadow:
+    0 0 0 1.5px var(--color-black),
+    0 2px 8px rgb(0 0 0 / 0.45);
+}
+
+.discovery-map :deep(.listing-icon:focus-visible) {
+  outline: none;
+}
+
+.discovery-map :deep(.listing-icon:focus-visible .listing-marker) {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-surface);
 }
 
 .discovery-map :deep(.listing-marker > svg) {
@@ -722,40 +858,31 @@ onBeforeUnmount(() => {
   transform: translateY(-50%);
 }
 
-/* The preview's own styles are in postingPreview.css. In a popup it scrolls on short screens;
-   Leaflet keeps wheel and touch scrolling here from moving the map. */
-.discovery-map :deep(.listing-preview) {
-  max-height: min(26rem, 55dvh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-/* Focus moves to the popup on selection; only keyboard focus needs a visible ring. */
-.discovery-map :deep(.listing-popup:focus) {
-  outline: none;
-}
-
-.discovery-map :deep(.listing-popup:focus-visible .leaflet-popup-content-wrapper) {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 2px;
-}
-
-/* Leaflet tooltips default to a single unwrapped line. */
+/* Leaflet's tooltip only positions the card. */
 .discovery-map :deep(.listing-tooltip) {
-  width: max-content;
-  max-width: 16rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0;
   white-space: normal;
-  border-radius: 0.5rem;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-panel);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.28);
+}
+
+.discovery-map :deep(.listing-tooltip::before) {
+  display: none;
+}
+
+.hover-card {
+  width: 19rem;
 }
 
 /* Plays when a marker appears (new results, or shown again by the search), not continuously. */
 @media (prefers-reduced-motion: no-preference) {
   .discovery-map :deep(.listing-marker::after) {
     position: absolute;
-    inset: -2px;
+    inset: -1px;
     content: '';
-    border: 2px solid var(--color-marker-item);
+    border: 1px solid var(--color-black);
     border-radius: 50%;
     opacity: 0;
     animation: listing-pulse 0.8s ease-out 2;
@@ -774,16 +901,16 @@ onBeforeUnmount(() => {
   }
 }
 
-/* Top-right keeps them clear of the zoom control (top-left) and attribution (bottom-right). */
+/* Bottom left, clear of the attribution and of cards, which open above their marker. */
 .map-notices {
   position: absolute;
-  top: 0.625rem;
-  right: 0.625rem;
+  bottom: 1.75rem;
+  left: 0.625rem;
   z-index: 1;
   display: grid;
   gap: 0.375rem;
-  justify-items: end;
-  max-width: min(24rem, calc(100% - 4.5rem));
+  justify-items: start;
+  max-width: min(24rem, calc(100% - 1.25rem));
 }
 
 .map-notice {
@@ -793,7 +920,7 @@ onBeforeUnmount(() => {
   color: var(--color-ink);
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
@@ -805,5 +932,13 @@ onBeforeUnmount(() => {
 
 .notice-action {
   margin-top: 0.375rem;
+}
+
+/* Edge to edge on mobile, where the map needs the full width. */
+@media (width < 48rem) {
+  .discovery {
+    border: 0;
+    border-radius: 0;
+  }
 }
 </style>

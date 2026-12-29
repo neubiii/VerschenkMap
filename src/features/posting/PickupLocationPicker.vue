@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import * as L from 'leaflet'
-import { ArrowLeftIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
+import { ArrowLeftIcon, ArrowRightIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
+import ZoomControls from '@/components/map/ZoomControls.vue'
 import { findAddress, isGeocodingAvailable, type AddressMatch } from './geocoding'
 import PickupAddressField from './PickupAddressField.vue'
 import { roundLocation } from './postingDraft'
@@ -13,10 +14,13 @@ const address = defineModel<string>('address', { required: true })
 // The address last filled in from a lookup. While the field still holds it, the donor hasn't
 // edited it, so it can be cleared when the pin moves and no new address is found.
 const filledAddress = defineModel<string>('filledAddress', { required: true })
+const showIdentity = defineModel<boolean>('showIdentity', { required: true })
 
-const emit = defineEmits<{
-  back: []
-  review: []
+const emit = defineEmits<{ review: []; back: [] }>()
+
+defineSlots<{
+  // Beside the back button.
+  exit?: () => unknown
 }>()
 
 // Street level, so a tap lands on the right side of the road.
@@ -31,6 +35,8 @@ const GEOLOCATION_OPTIONS: PositionOptions = {
 const PIN_ICON = L.divIcon({ className: 'pickup-pin', iconSize: [22, 22] })
 // Waits for the pin to settle, so a few quick taps to adjust it cost one lookup, not one each.
 const LOOKUP_DELAY_MS = 500
+// Beyond this, the device's position may be a different street.
+const PRECISE_METRES = 100
 
 type AddressState =
   | { status: 'idle' | 'looking-up' }
@@ -39,6 +45,8 @@ type AddressState =
 
 const container = useTemplateRef<HTMLDivElement>('container')
 const locateStatus = ref('')
+const canZoomIn = ref(true)
+const canZoomOut = ref(true)
 const triedReview = ref(false)
 const addressState = ref<AddressState>({ status: 'idle' })
 
@@ -48,14 +56,14 @@ let pin: L.Marker | undefined
 let lookupTimer: ReturnType<typeof setTimeout> | undefined
 let lookupRequest: AbortController | undefined
 // Set while the device's position is requested. That request can't be cancelled, so choosing a
-// spot or moving the map meanwhile only marks it outdated.
-let locateRequest: object | undefined
+// spot, typing or moving the map meanwhile only marks it outdated.
+const locateRequest = shallowRef<object>()
 
 const ownAddress = computed(
   () => address.value.trim() !== '' && address.value !== filledAddress.value,
 )
 
-const addressStatus = computed(() => {
+const lookupStatus = computed(() => {
   const state = addressState.value
   switch (state.status) {
     case 'looking-up':
@@ -63,28 +71,32 @@ const addressStatus = computed(() => {
     case 'filled':
       if (state.fromSuggestion) {
         return state.approximate
-          ? 'Pin placed, but this address is only approximate. Tap the exact pickup spot on the map.'
-          : 'Pin placed at this address. If the items are elsewhere, such as across the road, tap the exact spot on the map.'
+          ? 'This address is only approximate. Click the exact pickup spot on the map.'
+          : 'Pin placed. Click the map if the items are elsewhere.'
       }
       return state.approximate
-        ? 'Filled in from the pin, but only approximately. Check it and add the house number or directions.'
-        : 'Filled in from the pin. Check it, and add directions if they help.'
+        ? 'Filled in from the pin, but only approximate. Please check it.'
+        : 'Filled in from the pin. You can edit it.'
     case 'not-found':
       return state.keptOwnAddress
         ? 'No address was found for the new pin. Check that your address still matches it.'
-        : 'No address was found for this spot. Type one, or leave it empty: finders will use the map pin.'
+        : 'No address was found for this spot. Type one, or leave it empty.'
     case 'lookup-failed':
       return state.keptOwnAddress
         ? 'The address for the new pin couldn’t be looked up. Check that your address still matches it.'
-        : 'The address couldn’t be looked up. Type it yourself, or leave it empty: finders will use the map pin.'
+        : 'The address couldn’t be looked up. Type it yourself, or leave it empty.'
     default:
       return ''
   }
 })
 
+const addressStatus = computed(() =>
+  [locateStatus.value, lookupStatus.value].filter(Boolean).join(' '),
+)
+
 const reviewError = computed(() =>
   triedReview.value && !location.value
-    ? 'Choose the pickup spot on the map, or choose a suggested address, before reviewing.'
+    ? 'Choose a suggested address or place a pin on the map.'
     : '',
 )
 
@@ -99,6 +111,7 @@ function showPin(latlng: L.LatLngLiteral) {
 // changes once the parent has re-rendered, so reading it back here would return the old value.
 function setLocation(latlng: L.LatLngLiteral) {
   cancelLocate()
+  locateStatus.value = ''
   const rounded = roundLocation(latlng)
   location.value = rounded
   showPin(rounded)
@@ -164,6 +177,8 @@ function suggestionBias() {
 // a pending lookup must not overwrite the text.
 function onAddressEdit() {
   cancelAddressLookup()
+  cancelLocate()
+  locateStatus.value = ''
   addressState.value = { status: 'idle' }
 }
 
@@ -174,40 +189,55 @@ function chooseSuggestion(match: AddressMatch) {
   fillAddress(match, true)
 }
 
-function cancelLocate() {
-  if (!locateRequest) return
-  locateRequest = undefined
-  locateStatus.value = ''
+function cancelLocate(message = '') {
+  if (!locateRequest.value) return
+  locateRequest.value = undefined
+  locateStatus.value = message
 }
 
-// Only moves the map: the donor still chooses the exact spot, since the device's position may be
-// imprecise or not where the items are.
-function showCurrentLocation() {
+function onMapMoved() {
+  cancelLocate('Your location wasn’t used, because you moved the map.')
+}
+
+function useCurrentLocation() {
+  if (locateRequest.value) return
   if (!('geolocation' in navigator)) {
-    locateStatus.value = 'This browser can’t share your location. Move the map instead.'
+    locateStatus.value = 'This browser can’t share your location. Set the pin on the map instead.'
     return
   }
   const request = {}
-  locateRequest = request
+  locateRequest.value = request
   locateStatus.value = 'Finding your location…'
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
-      if (request !== locateRequest) return
-      locateRequest = undefined
-      map?.setView([coords.latitude, coords.longitude], STREET_ZOOM)
-      locateStatus.value =
-        'Map moved to your current location. Tap the exact pickup spot, or place the pin at the map centre.'
+      if (request !== locateRequest.value) return
+      locateRequest.value = undefined
+      const position = { lat: coords.latitude, lng: coords.longitude }
+      setLocation(position)
+      map?.setView(position, STREET_ZOOM)
+      lookUpAddress()
+      if (coords.accuracy > PRECISE_METRES) {
+        locateStatus.value = 'Your location is only approximate, so check the pin on the map.'
+      } else if (!isGeocodingAvailable) {
+        locateStatus.value = 'Pin placed at your location.'
+      }
     },
     (error) => {
-      if (request !== locateRequest) return
-      locateRequest = undefined
+      if (request !== locateRequest.value) return
+      locateRequest.value = undefined
       locateStatus.value =
         error.code === error.PERMISSION_DENIED
-          ? 'Location access wasn’t allowed. Move the map to the pickup spot instead.'
-          : 'Your location couldn’t be found. Move the map to the pickup spot instead.'
+          ? 'Location access wasn’t allowed. Set the pin on the map instead.'
+          : 'Your location couldn’t be found. Set the pin on the map instead.'
     },
     GEOLOCATION_OPTIONS,
   )
+}
+
+function updateZoomLimits() {
+  if (!map) return
+  canZoomIn.value = map.getZoom() < map.getMaxZoom()
+  canZoomOut.value = map.getZoom() > map.getMinZoom()
 }
 
 function review() {
@@ -221,14 +251,17 @@ onMounted(() => {
   map = L.map(container.value, {
     center: location.value ?? DEVELOPMENT_CENTER,
     zoom: location.value ? STREET_ZOOM : OVERVIEW_ZOOM,
+    zoomControl: false,
   })
+  map.attributionControl.setPrefix(false)
   addOsmTiles(map)
   map.on('click', ({ latlng }) => setLocationFromMap(latlng))
   // The donor's own navigation outranks a late device position. Not `movestart`: Leaflet also
   // fires it on resize, such as a mobile browser bar collapsing while the position is pending.
-  map.on('dragstart zoomstart', cancelLocate)
+  map.on('dragstart zoomstart', onMapMoved)
+  map.on('zoomend', updateZoomLimits)
   map.on('keydown', ({ originalEvent }) => {
-    if (originalEvent.key.startsWith('Arrow')) cancelLocate()
+    if (originalEvent.key.startsWith('Arrow')) onMapMoved()
   })
   if (location.value) showPin(location.value)
 })
@@ -244,61 +277,88 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="pickup">
-    <section class="panel" aria-labelledby="pickup-heading">
-      <h2 id="pickup-heading" class="panel-title">Where can the items be picked up?</h2>
-
+    <section class="panel address-panel" aria-labelledby="address-heading">
+      <h2 id="address-heading" class="panel-title">Address</h2>
       <PickupAddressField
         v-model="address"
-        has-map
         :status="addressStatus"
         :near="suggestionBias"
         @edit="onAddressEdit"
         @choose="chooseSuggestion"
-      />
-
-      <p id="pickup-help" class="hint map-help">
-        On the map, tap or click the exact pickup spot. With a keyboard, move the map with the arrow
-        keys and zoom with + and −; a crosshair marks the centre, where you can place the pin.
-      </p>
-      <div class="locate">
-        <button class="button" type="button" @click="showCurrentLocation">
-          <LocateFixedIcon :size="18" aria-hidden="true" />
-          Move map to my location
-        </button>
-        <p class="hint" role="status">{{ locateStatus }}</p>
-      </div>
-
-      <div class="picker">
-        <div
-          ref="container"
-          class="picker-map"
-          role="region"
-          aria-label="Map for choosing the pickup location"
-          aria-describedby="pickup-help"
-        ></div>
-        <CrosshairIcon class="crosshair" :size="28" aria-hidden="true" />
-      </div>
-      <button class="button set-centre" type="button" @click="setLocationAtCentre">
-        <CrosshairIcon :size="18" aria-hidden="true" />
-        Place pickup pin at map centre
-      </button>
-
-      <p class="chosen" role="status">
-        {{ location ? 'Pickup spot set: the yellow pin marks it.' : 'No pickup spot chosen yet.' }}
-      </p>
-      <p v-if="!location" class="hint">
-        Until you move it, the map shows Mannheim (development default).
-      </p>
+      >
+        <template #action>
+          <button
+            class="button locate"
+            type="button"
+            :aria-disabled="!!locateRequest"
+            @click="useCurrentLocation"
+          >
+            <LocateFixedIcon :size="18" aria-hidden="true" />
+            Use my current location
+          </button>
+        </template>
+      </PickupAddressField>
     </section>
 
-    <p v-if="reviewError" class="field-error" role="alert">{{ reviewError }}</p>
-
-    <div class="step-actions">
-      <button class="button" type="button" @click="emit('back')">
-        <ArrowLeftIcon :size="18" aria-hidden="true" />
-        Back to items
+    <div class="picker">
+      <div
+        ref="container"
+        class="picker-map"
+        role="region"
+        aria-label="Map for choosing the pickup location"
+        aria-describedby="map-instruction map-help"
+      ></div>
+      <p id="map-help" class="visually-hidden">
+        With the keyboard, move the map with the arrow keys and zoom with plus and minus, then use
+        the “Place pin at map centre” button after it.
+      </p>
+      <CrosshairIcon class="crosshair" :size="28" aria-hidden="true" />
+      <button class="button place-at-centre" type="button" @click="setLocationAtCentre">
+        Place pin at map centre
       </button>
-      <button class="button button-primary" type="button" @click="review">Review draft</button>
+      <ZoomControls
+        class="map-zoom"
+        :can-zoom-in="canZoomIn"
+        :can-zoom-out="canZoomOut"
+        @zoom-in="map?.zoomIn()"
+        @zoom-out="map?.zoomOut()"
+      />
+      <p id="map-instruction" class="map-instruction">
+        Click on the map to set your exact pickup location.
+      </p>
+      <p class="visually-hidden" role="status">{{ location ? 'Pickup pin placed.' : '' }}</p>
+    </div>
+
+    <section class="panel identity">
+      <h2 id="identity-heading" class="panel-title">Your name</h2>
+      <p id="identity-help" class="hint">
+        Choose whether to display your name or remain anonymous for this posting.
+      </p>
+      <div role="radiogroup" aria-labelledby="identity-heading" aria-describedby="identity-help">
+        <label class="choice">
+          <input v-model="showIdentity" type="radio" name="identity" :value="false" />
+          <span class="choice-label">Remain anonymous</span>
+        </label>
+        <label class="choice">
+          <input v-model="showIdentity" type="radio" name="identity" :value="true" />
+          <span class="choice-label">Show my name</span>
+        </label>
+      </div>
+    </section>
+
+    <div class="end">
+      <p v-if="reviewError" class="field-error" role="alert">{{ reviewError }}</p>
+      <div class="step-actions">
+        <button class="button" type="button" @click="emit('back')">
+          <ArrowLeftIcon :size="18" aria-hidden="true" />
+          Back<span class="visually-hidden"> to items</span>
+        </button>
+        <slot name="exit"></slot>
+        <button class="button button-primary" type="button" @click="review">
+          Next: review
+          <ArrowRightIcon :size="18" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -306,90 +366,118 @@ onBeforeUnmount(() => {
 <style scoped>
 .pickup {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
-.map-help {
-  margin-top: 1.25rem;
+.end {
+  display: grid;
+  gap: 0.5rem;
 }
 
-.locate {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
-  align-items: center;
-  margin-top: 0.75rem;
-}
-
+/* Isolated, so the controls above the map stay below the address suggestions. */
 .picker {
   position: relative;
-  margin-top: 0.75rem;
+  isolation: isolate;
 }
 
-/* Isolated so the crosshair can sit above Leaflet's panes and controls. */
+/* Isolated so the controls can sit above Leaflet's panes. */
 .picker-map {
-  height: min(26rem, 55dvh);
+  height: min(22rem, 50dvh);
   isolation: isolate;
   background: var(--color-canvas);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
 }
 
-.picker-map:focus-visible {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 2px;
+.map-zoom,
+.place-at-centre,
+.map-instruction {
+  position: absolute;
+  z-index: 1;
 }
 
-/* Marks where "Place pickup pin at map centre" puts the pin. Shown only while that matters, so
-  the yellow pin is the only lasting marker; clicks pass through to the map. */
+.map-zoom {
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+.locate {
+  margin-top: 0.5rem;
+  padding-inline: 0.75rem;
+  font-size: 0.875rem;
+}
+
+/* Clear of the attribution; clicks pass through to the map. */
+.map-instruction {
+  bottom: 2rem;
+  left: 0.75rem;
+  max-width: calc(100% - 1.5rem);
+  margin: 0;
+  padding: 0.375rem 0.75rem;
+  pointer-events: none;
+  font-size: 0.875rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+
+/* Marks where "Place pin at map centre" puts the pin. Both show only while the keyboard is used in
+  the map, since tapping it is simpler with a pointer; clicks pass through to the map. */
 .crosshair {
   position: absolute;
   top: 50%;
   left: 50%;
   z-index: 1;
-  display: none;
   color: var(--color-ink);
   pointer-events: none;
   filter: drop-shadow(0 0 2px var(--color-surface));
   transform: translate(-50%, -50%);
 }
 
-.picker:has(.picker-map:focus-visible) .crosshair,
-.picker:has(+ .set-centre:is(:hover, :focus-visible)) .crosshair {
-  display: block;
+.place-at-centre {
+  top: 0.75rem;
+  left: 0.75rem;
+  max-width: calc(100% - 2 * var(--control-size) - 2.25rem);
+  padding-inline: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+
+.picker:not(:has(:focus-visible)) :is(.crosshair, .place-at-centre) {
+  pointer-events: none;
+  opacity: 0;
 }
 
 /* Leaflet creates the pin outside this template. */
 .picker-map :deep(.pickup-pin) {
   background: var(--color-accent);
-  border: 3px solid var(--color-ink);
+  border: 1px solid var(--color-black);
   border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
 }
 
-.set-centre {
-  margin-top: 0.75rem;
-}
-
-.chosen {
-  margin: 0.75rem 0 0;
-  font-weight: 600;
-}
-
-.step-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  justify-content: space-between;
-}
-
-@media (width < 48rem) {
-  .picker-map {
-    height: min(22rem, 50dvh);
+@media (width >= 64rem) {
+  .pickup {
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: 22rem minmax(0, 1fr);
   }
 
-  .step-actions .button {
-    flex: 1 1 100%;
+  .picker {
+    grid-row: 1 / 3;
+    grid-column: 2;
+  }
+
+  .picker-map {
+    height: min(32rem, 62dvh);
+  }
+
+  .identity {
+    align-self: start;
+  }
+
+  .end {
+    grid-column: 1 / -1;
   }
 }
 </style>

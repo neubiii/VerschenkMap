@@ -1,5 +1,4 @@
 import type { LatLngLiteral } from 'leaflet'
-import { createProfile } from '@/features/auth/profile'
 import { photoUrl } from '@/features/discovery/listing'
 import { accountClient } from '@/supabase'
 import { PHOTO_BUCKET } from './postingDraft'
@@ -19,6 +18,12 @@ export type OwnPostingItem = {
   report?: CollectionReport
 }
 
+// A taken item keeps its report, so "taken" wins.
+export function displayStatus(item: OwnPostingItem) {
+  if (item.status === 'taken') return 'taken'
+  return item.report ? 'reported' : 'available'
+}
+
 export type OwnPosting = {
   id: string
   pickupAddress?: string
@@ -30,8 +35,14 @@ export type OwnPosting = {
   items: OwnPostingItem[]
 }
 
-export type SaveResult<T> =
-  { status: 'saved'; value: T } | { status: 'failed'; message: string } | { status: 'unconfirmed' }
+// `userId` is the account the postings belong to; every change is sent as that account.
+export type OwnPostingsState =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'loaded'; userId: string; postings: OwnPosting[] }
+
+// With the exact pickup spot, which only the editor needs.
+export type EditablePosting = OwnPosting & { pickupLocation: LatLngLiteral }
 
 type ReportRow = {
   id: string
@@ -42,6 +53,7 @@ type ReportRow = {
 
 type OwnPostingRow = {
   id: string
+  pickup_location: string
   pickup_address: string | null
   show_display_name: boolean
   group_photo_path: string | null
@@ -84,11 +96,21 @@ function activeReport(reports: ReportRow[]) {
   return { id: report.id, sendThanks: report.send_thanks, reportedAt: new Date(report.created_at) }
 }
 
-export async function fetchOwnPostings(userId: string, signal: AbortSignal) {
-  const { data, error } = await accountClient(userId)
+// The API returns a geography point as hex: little-endian, SRID 4326, then longitude and latitude
+// as doubles.
+function toLocation(value: string): LatLngLiteral {
+  const hex = /^0101000020E6100000([0-9A-F]{32})$/i.exec(value)?.[1]
+  if (!hex) throw new Error('Unexpected pickup location format.')
+  const bytes = Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16))
+  const view = new DataView(bytes.buffer)
+  return { lat: view.getFloat64(8, true), lng: view.getFloat64(0, true) }
+}
+
+function selectOwnPostings(userId: string, signal: AbortSignal) {
+  return accountClient(userId)
     .from('postings')
     .select(
-      'id, pickup_address, show_display_name, group_photo_path, created_at, posting_items (id, title, description, photo_path, status, collection_reports (id, send_thanks, created_at, dismissed_at))',
+      'id, pickup_location, pickup_address, show_display_name, group_photo_path, created_at, posting_items (id, title, description, photo_path, status, collection_reports (id, send_thanks, created_at, dismissed_at))',
     )
     .eq('owner_id', userId)
     .order('created_at', { ascending: false })
@@ -96,107 +118,27 @@ export async function fetchOwnPostings(userId: string, signal: AbortSignal) {
     .order('sort_order', { referencedTable: 'posting_items' })
     .order('id', { referencedTable: 'posting_items' })
     .abortSignal(signal)
+}
+
+export async function fetchOwnPostings(userId: string, signal: AbortSignal) {
+  const { data, error } = await selectOwnPostings(userId, signal)
   if (error) throw error
   // Without generated database types the client can't check the selected columns' types.
   const rows: OwnPostingRow[] = data
   return rows.map(toOwnPosting)
 }
 
-// Empty text is stored as null, as create_posting does; the table checks reject blank strings.
-function optionalText(text: string) {
-  return text.trim() || null
-}
-
-// Text too long (22001), a column's not-null or check constraint (23502, 23514), or input a
-// function refused (22023): the database refused the values, so the statement changed nothing.
-const REJECTED_VALUE_CODES = ['22001', '23502', '23514', '22023']
-
-async function changedRow<T>(
-  request: PromiseLike<{ data: T[] | null; error: { code: string } | null }>,
-): Promise<T | 'rejected' | undefined> {
-  try {
-    const { data, error } = await request
-    if (error && REJECTED_VALUE_CODES.includes(error.code)) return 'rejected'
-    if (error || data?.length !== 1) return undefined
-    return data[0]
-  } catch {
-    return undefined
-  }
-}
-
-export async function saveItem(
-  userId: string,
-  itemId: string,
-  changes: { title: string; description: string },
-): Promise<SaveResult<Pick<OwnPostingItem, 'title' | 'description'>>> {
-  const row = await changedRow<{ title: string; description: string | null }>(
-    accountClient(userId)
-      .from('posting_items')
-      .update({ title: changes.title.trim(), description: optionalText(changes.description) })
-      .eq('id', itemId)
-      .select('title, description'),
-  )
-  if (row === 'rejected') {
-    return { status: 'failed', message: 'The title or description is empty or too long.' }
-  }
-  if (!row) return { status: 'unconfirmed' }
-  return { status: 'saved', value: { title: row.title, description: row.description ?? undefined } }
-}
-
-// `location` is a chosen address suggestion's; without one, the pickup pin stays where it is.
-export async function savePostingDetails(
+// Undefined when the account has no such posting, including an id that isn't a UUID (22P02).
+export async function fetchOwnPosting(
   userId: string,
   postingId: string,
-  changes: {
-    pickupAddress: string
-    showDisplayName: boolean
-    location?: LatLngLiteral
-    newDisplayName?: string
-  },
-): Promise<SaveResult<Pick<OwnPosting, 'pickupAddress' | 'showDisplayName'>>> {
-  if (changes.newDisplayName !== undefined) {
-    let created: boolean
-    try {
-      created = await createProfile(accountClient(userId), changes.newDisplayName)
-    } catch {
-      return { status: 'failed', message: 'Your display name couldn’t be saved.' }
-    }
-    if (!created) {
-      return {
-        status: 'failed',
-        message:
-          'Your account already has a display name, perhaps added in another tab. Check it, then save again.',
-      }
-    }
-  }
-
-  const row = await changedRow<{
-    saved_pickup_address: string | null
-    saved_show_display_name: boolean
-  }>(
-    accountClient(userId).rpc('update_posting_details', {
-      posting_id: postingId,
-      pickup_address: optionalText(changes.pickupAddress),
-      show_display_name: changes.showDisplayName,
-      latitude: changes.location?.lat ?? null,
-      longitude: changes.location?.lng ?? null,
-    }),
-  )
-  if (row === 'rejected') {
-    return {
-      status: 'failed',
-      message:
-        'These details weren’t accepted. Check the address and your name choice, then save again.',
-    }
-  }
-  if (!row) return { status: 'unconfirmed' }
-  return {
-    status: 'saved',
-    value: {
-      pickupAddress: row.saved_pickup_address ?? undefined,
-      showDisplayName: row.saved_show_display_name,
-    },
-  }
+  signal: AbortSignal,
+): Promise<EditablePosting | undefined> {
+  const { data, error } = await selectOwnPostings(userId, signal).eq('id', postingId)
+  if (error?.code === '22P02') return undefined
+  if (error) throw error
+  const [row]: OwnPostingRow[] = data
+  return row && { ...toOwnPosting(row), pickupLocation: toLocation(row.pickup_location) }
 }
 
 // Only mark_item_taken can change a status. It answers with the item's id once the item is taken
@@ -235,10 +177,16 @@ export async function withdrawPosting(
   userId: string,
   posting: OwnPosting,
 ): Promise<WithdrawResult> {
-  const deleted = await changedRow<{ id: string }>(
-    accountClient(userId).from('postings').delete().eq('id', posting.id).select('id'),
-  )
-  if (!deleted || deleted === 'rejected') return { status: 'unconfirmed' }
+  try {
+    const { data, error } = await accountClient(userId)
+      .from('postings')
+      .delete()
+      .eq('id', posting.id)
+      .select('id')
+    if (error || data.length !== 1) return { status: 'unconfirmed' }
+  } catch {
+    return { status: 'unconfirmed' }
+  }
   if (!posting.photoPaths.length) return { status: 'withdrawn', photosRemoved: true }
 
   try {

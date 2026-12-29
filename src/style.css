@@ -5,17 +5,56 @@
 }
 
 :root {
-  --color-ink: #1d2b29;
-  --color-muted: #4f5d59;
+  --color-ink: #1a1a1a;
+  --color-black: #000000;
+  --color-muted: #595959;
   --color-surface: #ffffff;
-  --color-sidebar: #eef2ec;
-  --color-canvas: #dfe6dc;
-  --color-line: #cfd8cc;
-  --color-accent: #ffd23f;
-  --color-marker-item: #1b7a3d;
+  --color-subtle: #f5f5f5;
+  --color-canvas: #ededed;
+  --color-line: #d9d9d9;
+  --color-accent: #ffdc5d;
+  --color-accent-hover: #f0c93a;
+  --color-accent-light: #ffee97;
+  --color-accent-soft: #fff8db;
+  --color-page-header: #fffdf3;
   --color-error: #b3261e;
+  --color-available: #a8e0b0;
+  --color-available-line: #2e7d4f;
+  --color-disabled: #8c8c8c;
+  --color-field-line: #858585;
+
+  --color-card-rose: #fbd0e2;
+  --color-card-butter: #ffe88a;
+
+  --radius-control: 0.375rem;
+  --radius-panel: 1rem;
+  --radius-container: 1.25rem;
+  --radius-tile: 0.9375rem;
+  --radius-pill: 999px;
+
+  --control-size: 2.5rem;
+  --focus-ring: 1.5px solid var(--color-ink);
+
+  --transition: 160ms cubic-bezier(0.2, 0, 0, 1);
+  --hover-scale: 1.03;
+  --press-scale: 0.97;
 
   color-scheme: light;
+}
+
+/* The minimum touch target. */
+@media (width < 48rem) or (pointer: coarse) {
+  :root {
+    --control-size: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition: 0s;
+    --hover-scale: none;
+    --press-scale: none;
+  }
 }
 
 body {
@@ -24,6 +63,11 @@ body {
   line-height: 1.5;
   color: var(--color-ink);
   background: var(--color-surface);
+}
+
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .visually-hidden {
@@ -38,39 +82,203 @@ body {
   border: 0;
 }
 
-/* 2.75rem matches the header's touch targets. */
+.button,
+.icon-button {
+  --hover-color: var(--color-surface);
+  --hover-background: var(--color-black);
+}
+
+/* Not on touch screens, where a tapped button would keep its hover colour. */
+@media (hover: hover) {
+  .button:not([aria-disabled='true']):hover,
+  .icon-button:not([aria-disabled='true']):hover {
+    color: var(--hover-color);
+    background: var(--hover-background);
+    border-color: var(--hover-background);
+    scale: var(--hover-scale);
+  }
+}
+
 .button {
   display: inline-flex;
   gap: 0.5rem;
   align-items: center;
   justify-content: center;
-  min-height: 2.75rem;
-  padding: 0.5rem 1rem;
+  min-height: var(--control-size);
+  padding: 0.375rem 1.25rem;
   font: inherit;
   font-weight: 600;
   color: var(--color-ink);
+  text-decoration: none;
   cursor: pointer;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
+  transition:
+    color var(--transition),
+    background-color var(--transition),
+    border-color var(--transition),
+    scale var(--transition);
 }
 
-.button:hover {
-  background: var(--color-sidebar);
+.button:not([aria-disabled='true']):active,
+.icon-button:not([aria-disabled='true']):active {
+  scale: var(--press-scale);
 }
 
-.button:focus-visible {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 2px;
+.button[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.65;
 }
 
 .button-primary {
-  background: var(--color-accent);
-  border-color: color-mix(in srgb, var(--color-accent) 70%, black);
+  --hover-background: #333333;
+
+  color: var(--color-surface);
+  background: var(--color-black);
+  border-color: var(--color-black);
 }
 
-.button-primary:hover {
-  background: color-mix(in srgb, var(--color-accent) 85%, black);
+.button-secondary {
+  --hover-color: var(--color-ink);
+  --hover-background: var(--color-accent-hover);
+
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+/* Deletes, removes or withdraws something. */
+.button.danger,
+.icon-button.danger {
+  --hover-color: var(--color-surface);
+  --hover-background: var(--color-error);
+}
+
+/* A square button holding only an icon, with an aria-label. */
+.icon-button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--control-size);
+  height: var(--control-size);
+  padding: 0;
+  color: var(--color-ink);
+  cursor: pointer;
+  background: var(--color-surface);
+  border: 0;
+  border-radius: var(--radius-control);
+  transition:
+    color var(--transition),
+    background-color var(--transition),
+    scale var(--transition);
+}
+
+.icon-button[aria-disabled='true'] {
+  color: var(--color-disabled);
+  cursor: default;
+}
+
+/* Smaller controls on cards and in popups, with the touch target kept at full size. */
+.compact {
+  position: relative;
+  min-height: 2rem;
+}
+
+.icon-button.compact {
+  width: 2rem;
+  height: 2rem;
+}
+
+.compact::after {
+  position: absolute;
+  inset: calc((2rem - var(--control-size)) / 2);
+  content: '';
+}
+
+/* A text button for a secondary action beside a field. */
+.button-tertiary {
+  --hover-color: var(--color-ink);
+  --hover-background: var(--color-accent-light);
+
+  padding-inline: 0.625rem;
+  font-size: 0.875rem;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* How many things wait for an action, beside a navigation link or tab. */
+.badge {
+  display: inline-block;
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  color: var(--color-surface);
+  text-align: center;
+  background: var(--color-black);
+  border-radius: var(--radius-pill);
+}
+
+/* Above a page: its heading, and in a .page-bar its steps or tabs, lined up with a wide page. Stays
+  in view while the page scrolls, above card labels and address suggestions. */
+.page-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.page-heading,
+.page-bar {
+  --edge: max(1.5rem, (100% - 76rem) / 2 + 1.5rem);
+
+  padding: 0.75rem calc(var(--edge) + env(safe-area-inset-right)) 0.75rem var(--edge);
+  background: var(--color-page-header);
+}
+
+.page-heading {
+  padding-top: 3rem;
+}
+
+.page-bar {
+  padding-top: 0;
+}
+
+.page-bar > * + * {
+  margin-top: 0.75rem;
+}
+
+.page-heading .page-title {
+  margin: 0;
+}
+
+/* Too little height for all of it: the heading scrolls away and the steps or tabs stay. Without
+  those, only the space above the heading scrolls away. */
+@media (width < 48rem) or (height < 36rem) {
+  .page-header {
+    top: -2.25rem;
+  }
+
+  .page-header:has(> .page-bar) {
+    display: contents;
+  }
+
+  .page-header > .page-bar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding-block: max(0.375rem, env(safe-area-inset-top)) 0.5rem;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .page-bar > * + * {
+    margin-top: 0.375rem;
+  }
+
+  .page-heading:has(+ .page-bar) {
+    padding-bottom: 0.375rem;
+  }
 }
 
 /* A single-column page beside the navigation, such as Post and Profile. */
@@ -82,10 +290,16 @@ body {
 }
 
 .page-title {
+  scroll-margin-top: 1.5rem;
   margin: 0 0 0.75rem;
   font-size: 1.5rem;
   line-height: 1.25;
   letter-spacing: -0.01em;
+}
+
+/* A page showing a grid of cards. */
+.page-wide {
+  max-width: 76rem;
 }
 
 /* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
@@ -93,12 +307,140 @@ body {
   outline: none;
 }
 
+/* The outcome of an action whose card is gone. */
+.notice {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-control);
+}
+
+/* An empty or failed list, with the next step. */
+.panel.list-message {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  padding: 3rem 1.5rem;
+  text-align: center;
+}
+
+.list-message p {
+  max-width: 24rem;
+  margin: 0;
+}
+
+.list-message-icon {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  background: var(--color-accent);
+  border-radius: 50%;
+}
+
+.skeleton {
+  height: 15rem;
+  background: var(--color-surface);
+  border-radius: var(--radius-container);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: skeleton 1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes skeleton {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* Eases in content that a choice, an upload or a step change brings in. */
+@media (prefers-reduced-motion: no-preference) {
+  .appear {
+    animation: appear 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(0.375rem);
+  }
+}
+
+/* As many columns as fit, but never more than five. */
+.item-grid {
+  --gap: 1rem;
+
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(min(13.5rem, 100%), (100% - 4 * var(--gap)) / 5), 1fr)
+  );
+  gap: var(--gap);
+}
+
+.item-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.375rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+}
+
+.item-tag {
+  align-self: flex-start;
+  margin: 0.375rem 0.375rem 0;
+  padding: 0.0625rem 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  background: var(--color-accent);
+  border-radius: var(--radius-pill);
+}
+
+/* On the photo at the top of the card. */
+.item-tag.on-photo {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 1;
+  margin: 0;
+  pointer-events: none;
+}
+
+/* Marks an own item's status: on the map, reported collected or taken. */
+.status-mark {
+  flex-shrink: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  background: var(--color-available);
+  border: 1px solid var(--color-available-line);
+  border-radius: var(--radius-pill);
+}
+
+.status-mark.reported {
+  background: var(--color-accent);
+  border-color: var(--color-black);
+}
+
+.status-mark.taken {
+  background: var(--color-surface);
+  border-color: var(--color-black);
+}
+
 /* Card sections, form fields, hints and errors. */
 .panel {
   padding: 1rem 1.25rem 1.25rem;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-panel);
 }
 
 .panel-title {
@@ -131,13 +473,13 @@ body {
 
 .field-input {
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
+  min-height: var(--control-size);
+  padding: 0.375rem 0.75rem;
   font: inherit;
   color: var(--color-ink);
   background: var(--color-surface);
-  border: 1px solid var(--color-muted);
-  border-radius: 0.5rem;
+  border: 1px solid var(--color-field-line);
+  border-radius: var(--radius-control);
 }
 
 textarea.field-input {
@@ -145,8 +487,7 @@ textarea.field-input {
 }
 
 .field-input:focus-visible {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 1px;
+  outline-offset: 0;
 }
 
 .field-input[aria-invalid='true'] {
@@ -168,11 +509,14 @@ textarea.field-input {
   padding: 0.625rem 0.75rem;
   cursor: pointer;
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
 }
 
 .choice:has(input:checked) {
-  background: var(--color-sidebar);
+  background: var(--color-accent-soft);
   border-color: var(--color-ink);
 }
 
@@ -189,7 +533,37 @@ textarea.field-input {
   font-weight: 600;
 }
 
+/* At the end of a posting step: back and exit on the left, the way on on the right. */
+.step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.step-actions .button-tertiary {
+  --hover-color: var(--color-surface);
+  --hover-background: var(--color-black);
+
+  font-size: inherit;
+}
+
+.step-actions .button-primary {
+  margin-inline-start: auto;
+  padding-inline: 1.75rem;
+}
+
 @media (width < 48rem) {
+  .step-actions .button-primary {
+    flex: 1;
+    padding-inline: 1rem;
+  }
+
+  .page-heading,
+  .page-bar {
+    --edge: 1rem;
+  }
+
   .page {
     padding: calc(1rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 1.5rem
       max(1rem, env(safe-area-inset-left));

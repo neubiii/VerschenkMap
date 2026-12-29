@@ -1,22 +1,48 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { BookmarkIcon, MapIcon, MapPinIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
+import { useRoute } from 'vue-router'
+import { BookmarkIcon, MapIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
+import LogOutButton from '@/features/auth/LogOutButton.vue'
 import { unseenSaveAccount } from '@/features/discovery/unseenSave'
+import {
+  pendingReportCount,
+  pendingReportsText,
+  refreshPendingReports,
+} from '@/features/posting/pendingReports'
 
 const { currentUser } = storeToRefs(useAuthStore())
+const route = useRoute()
+
+// Editing a posting belongs to Profile, but isn't the page its link opens.
+const profileCurrent = computed(() => {
+  if (route.name === 'profile') return 'page'
+  return route.name === 'edit-posting' ? 'true' : undefined
+})
+
+const reportCount = computed(() => pendingReportCount(currentUser.value?.id))
+
+// Every view has its own sidebar, so this also runs on each navigation. Profile loads the postings
+// themselves and sets the count from them.
+function refreshReports() {
+  if (route.name !== 'profile') void refreshPendingReports(currentUser.value?.id)
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') refreshReports()
+}
+
+watch(() => currentUser.value?.id, refreshReports, { immediate: true })
+onMounted(() => document.addEventListener('visibilitychange', onVisibilityChange))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange))
 </script>
 
 <template>
   <div class="sidebar">
-    <p class="brand">
-      <span class="brand-mark">
-        <MapPinIcon :size="20" aria-hidden="true" />
-      </span>
-      <span class="brand-name">VerschenkMap</span>
-    </p>
+    <p class="brand">VerschenkMap</p>
 
-    <nav class="sidebar-nav" aria-label="Main">
+    <nav aria-label="Main">
       <ul class="nav-list">
         <li>
           <RouterLink class="nav-item" :to="{ name: 'explore' }">
@@ -42,17 +68,22 @@ const { currentUser } = storeToRefs(useAuthStore())
             </span>
           </RouterLink>
         </li>
-      </ul>
-
-      <ul class="nav-list nav-list-end">
         <li>
-          <RouterLink class="nav-item" :to="{ name: 'profile' }">
+          <RouterLink class="nav-item" :to="{ name: 'profile' }" :aria-current="profileCurrent">
             <UserRoundIcon class="nav-icon" :size="20" aria-hidden="true" />
-            <span class="nav-label">Profile</span>
+            <span class="nav-label">
+              Profile
+              <template v-if="reportCount">
+                <span class="badge" aria-hidden="true">{{ reportCount }}</span>
+                <span class="visually-hidden">({{ pendingReportsText(reportCount) }})</span>
+              </template>
+            </span>
           </RouterLink>
         </li>
       </ul>
     </nav>
+
+    <LogOutButton v-if="currentUser" class="log-out" />
   </div>
 </template>
 
@@ -60,40 +91,23 @@ const { currentUser } = storeToRefs(useAuthStore())
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
-  padding: 1rem 0.75rem calc(1rem + env(safe-area-inset-bottom))
-    calc(0.75rem + env(safe-area-inset-left));
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom))
+    calc(0.5rem + env(safe-area-inset-left));
   overflow-y: auto;
-  background: var(--color-sidebar);
+  color: var(--color-black);
+  background: var(--color-surface);
   border-right: 1px solid var(--color-line);
 }
 
+/* As tall as the search beside it. */
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
   margin: 0;
-  padding: 0.25rem 0.5rem;
-  font-size: 1.125rem;
+  padding-inline: 0.75rem;
+  font-size: 1.25rem;
   font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.brand-mark {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  background: var(--color-accent);
-  border-radius: 0.5rem;
-  transform: rotate(-4deg);
-}
-
-.sidebar-nav {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+  line-height: var(--control-size);
+  letter-spacing: -0.03em;
 }
 
 .nav-list {
@@ -105,8 +119,18 @@ const { currentUser } = storeToRefs(useAuthStore())
   list-style: none;
 }
 
-.nav-list-end {
+.log-out {
   margin-top: auto;
+}
+
+/* Lined up with the navigation's icons and text. */
+.log-out :deep(.button) {
+  gap: 0.75rem;
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 0.75rem;
+  font-size: 1rem;
+  font-weight: 400;
 }
 
 .nav-item {
@@ -114,22 +138,31 @@ const { currentUser } = storeToRefs(useAuthStore())
   align-items: center;
   gap: 0.75rem;
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
+  min-height: var(--control-size);
+  padding: 0.375rem 0.75rem;
   color: inherit;
   text-decoration: none;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
+  transition:
+    background-color var(--transition),
+    scale var(--transition);
 }
 
-.nav-item:not([aria-current='page']):hover {
-  background: rgb(255 255 255 / 0.6);
+@media (hover: hover) {
+  .nav-item:not([aria-current]):hover {
+    background: var(--color-accent-soft);
+    scale: var(--hover-scale);
+  }
+}
+
+.nav-item:active {
+  scale: var(--press-scale);
 }
 
 /* RouterLink sets aria-current on the link to the current view. */
-.nav-item[aria-current='page'] {
+.nav-item[aria-current] {
   font-weight: 600;
-  background: var(--color-surface);
-  box-shadow: inset 3px 0 0 var(--color-ink);
+  background: var(--color-accent-light);
 }
 
 .nav-icon {
@@ -142,7 +175,7 @@ const { currentUser } = storeToRefs(useAuthStore())
   height: 0.5rem;
   margin-left: 0.25rem;
   vertical-align: middle;
-  background: var(--color-marker-item);
+  background: var(--color-black);
   border-radius: 50%;
 }
 
@@ -155,31 +188,18 @@ const { currentUser } = storeToRefs(useAuthStore())
     border-right: 0;
   }
 
-  .brand {
+  /* Logging out is on Profile instead. */
+  .brand,
+  .log-out {
     display: none;
   }
 
-  .sidebar-nav {
-    flex-direction: row;
-  }
-
-  /* Grows with its number of links, so all tabs are equally wide. */
   .nav-list {
-    flex: 2;
     flex-direction: row;
-  }
-
-  .nav-list:has(> li:nth-child(3)) {
-    flex: 3;
   }
 
   .nav-list > li {
     flex: 1;
-  }
-
-  .nav-list-end {
-    flex: 1;
-    margin-top: 0;
   }
 
   .nav-item {
@@ -187,13 +207,9 @@ const { currentUser } = storeToRefs(useAuthStore())
     justify-content: center;
     gap: 0.125rem;
     min-height: 3.5rem;
-    padding: 0.375rem 0.25rem;
+    padding: 0.375rem 0;
     font-size: 0.8125rem;
     text-align: center;
-  }
-
-  .nav-item[aria-current='page'] {
-    box-shadow: inset 0 -3px 0 var(--color-ink);
   }
 }
 </style>

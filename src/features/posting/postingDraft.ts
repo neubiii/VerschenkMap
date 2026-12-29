@@ -36,7 +36,7 @@ export function createDraftItem(): DraftItem {
   return { id: lastItemId, title: '', description: '' }
 }
 
-export function hasTitle(item: DraftItem) {
+export function hasTitle(item: { title: string }) {
   return item.title.trim() !== ''
 }
 

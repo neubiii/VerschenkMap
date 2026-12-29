@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
+import { ArrowDownIcon, PackageIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import OwnPostingCard from './OwnPostingCard.vue'
-import { fetchOwnPostings, type OwnPosting } from './ownPostings'
+import {
+  displayStatus,
+  fetchOwnPostings,
+  type OwnPosting,
+  type OwnPostingsState,
+} from './ownPostings'
+import { pendingReportsText, setPendingReports } from './pendingReports'
 
-// `userId` is the account the postings belong to; their cards send every change as that account.
-type PostingsState =
-  { status: 'loading' | 'failed' } | { status: 'loaded'; userId: string; postings: OwnPosting[] }
+const emit = defineEmits<{ state: [state: OwnPostingsState] }>()
 
 const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
-const state = shallowRef<PostingsState>({ status: 'loading' })
-// The outcome of a withdrawal or an unconfirmed change, whose card is gone afterwards.
+const state = shallowRef<OwnPostingsState>({ status: 'loading' })
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+// The outcome of an edit, a withdrawal or an unconfirmed change.
 const notice = ref('')
 // The request in flight, aborted when a newer one starts or this section unmounts.
 let request: AbortController | undefined
@@ -24,8 +29,28 @@ const statusMessage = computed(() => {
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your postings…' : ''
   const count = current.postings.length
-  if (count === 0) return 'You haven’t published any postings yet.'
-  return `${count} ${count === 1 ? 'posting' : 'postings'}, newest first.`
+  if (count === 0) return 'You have no postings yet.'
+  return `${count} ${count === 1 ? 'posting' : 'postings'}.`
+})
+
+const reported = computed(() => {
+  if (state.value.status !== 'loaded') return []
+  return state.value.postings
+    .map(({ id, createdAt, items }) => ({
+      id,
+      createdAt,
+      count: items.filter((item) => displayStatus(item) === 'reported').length,
+    }))
+    .filter(({ count }) => count > 0)
+})
+
+watch(state, (current) => {
+  emit('state', current)
+  if (current.status !== 'loaded') return
+  setPendingReports(
+    current.userId,
+    reported.value.reduce((total, { count }) => total + count, 0),
+  )
 })
 
 // Resets to loading first, so one account's postings are never shown while another's load.
@@ -71,6 +96,13 @@ function removePosting(id: string, photosRemoved: boolean) {
   heading.value?.focus()
 }
 
+function showPosting(id: string) {
+  const title = document.getElementById(`posting-${id}-title`)
+  title?.focus({ preventScroll: true })
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  title?.closest('article')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
+}
+
 // Reading the postings again shows what was actually saved. The notice waits for the read, so it
 // says whether that worked; a read replaced by a newer one or another account sets none.
 async function reconcile() {
@@ -100,6 +132,14 @@ watch(
   { immediate: true },
 )
 
+// Set by the editor when it returns here, and cleared so that reloading doesn't show it again.
+onMounted(() => {
+  if (!history.state?.postingSaved) return
+  history.replaceState({ ...history.state, postingSaved: undefined }, '')
+  notice.value = 'Your changes were saved.'
+  heading.value?.focus()
+})
+
 onBeforeUnmount(() => {
   request?.abort()
   request = undefined
@@ -109,56 +149,69 @@ onBeforeUnmount(() => {
 <template>
   <section class="my-postings" aria-labelledby="my-postings-heading">
     <h2 id="my-postings-heading" ref="heading" class="my-postings-title" tabindex="-1">
-      My postings
+      Posted items
     </h2>
-    <div>
+    <div class="postings-status">
       <p class="hint" role="status">{{ statusMessage }}</p>
-      <p class="notice" role="status">{{ notice }}</p>
+      <p :class="{ notice }" role="status">{{ notice }}</p>
     </div>
 
-    <div v-if="state.status === 'failed'" class="postings-error">
+    <section v-if="reported.length" class="reports" aria-labelledby="reports-heading">
+      <h3 id="reports-heading" class="reports-title">Collection reports</h3>
+      <p class="hint">Confirm collected items or dismiss incorrect reports.</p>
+      <ul class="report-list">
+        <li v-for="{ id, createdAt, count } in reported" :key="id">
+          <button class="report" type="button" @click="showPosting(id)">
+            <span>
+              <strong class="report-count">{{ pendingReportsText(count) }}</strong>
+              <span class="hint">Posting from {{ dateFormat.format(createdAt) }}</span>
+            </span>
+            <ArrowDownIcon :size="16" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+    </section>
+
+    <div v-if="state.status === 'loading'" class="postings" aria-hidden="true">
+      <div v-for="n in 2" :key="n" class="skeleton"></div>
+    </div>
+
+    <div v-else-if="state.status === 'failed'" class="panel list-message">
       <p class="field-error" role="alert">
         Your postings couldn’t be loaded. Check your connection and try again.
       </p>
-      <button class="button" type="button" @click="retry">
+      <button class="button button-secondary" type="button" @click="retry">
         <RotateCwIcon :size="18" aria-hidden="true" />
         Try again
       </button>
     </div>
 
-    <RouterLink
-      v-else-if="state.status === 'loaded' && state.postings.length === 0"
-      class="button button-primary"
-      :to="{ name: 'post' }"
-    >
-      <SquarePlusIcon :size="18" aria-hidden="true" />
-      Post free items
-    </RouterLink>
+    <div v-else-if="state.postings.length === 0" class="panel list-message">
+      <span class="list-message-icon"><PackageIcon :size="24" aria-hidden="true" /></span>
+      <p>Items you give away appear here, where you can edit them and mark them as taken.</p>
+      <RouterLink class="button button-primary" :to="{ name: 'post' }">
+        <SquarePlusIcon :size="18" aria-hidden="true" />
+        Post free items
+      </RouterLink>
+    </div>
 
-    <ol v-else-if="state.status === 'loaded'" class="postings">
-      <li v-for="posting in state.postings" :key="posting.id">
-        <OwnPostingCard
-          :user-id="state.userId"
-          :posting="posting"
-          @updated="updatePosting(posting.id, $event)"
-          @withdrawn="removePosting(posting.id, $event)"
-          @unconfirmed="reconcile"
-        />
-      </li>
-    </ol>
+    <div v-else class="postings">
+      <OwnPostingCard
+        v-for="posting in state.postings"
+        :key="posting.id"
+        :user-id="state.userId"
+        :posting="posting"
+        @updated="updatePosting(posting.id, $event)"
+        @withdrawn="removePosting(posting.id, $event)"
+        @unconfirmed="reconcile"
+      />
+    </div>
   </section>
 </template>
 
 <style scoped>
-.my-postings {
-  display: grid;
-  gap: 0.75rem;
-  justify-items: start;
-  margin-top: 2rem;
-}
-
 .my-postings-title {
-  margin: 0;
+  margin: 0 0 0.25rem;
   font-size: 1.25rem;
   line-height: 1.3;
 }
@@ -168,33 +221,83 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-.notice {
-  margin: 0;
-  font-weight: 600;
+.postings-status {
+  margin-bottom: 1.25rem;
 }
 
-.postings-error {
+.postings-status p {
+  margin: 0;
+}
+
+.postings-status .notice {
+  margin-top: 0.75rem;
+}
+
+.reports {
+  margin-bottom: 1.25rem;
+  padding: 0.875rem 1rem 1rem;
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-panel);
+}
+
+.reports-title {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.report-list {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
   gap: 0.5rem;
-  justify-items: start;
-}
-
-.postings-error .field-error {
-  margin: 0;
-}
-
-.postings {
-  display: grid;
-  gap: 1rem;
-  width: 100%;
-  margin: 0;
+  margin: 0.75rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-@media (width < 48rem) {
-  .my-postings {
-    margin-top: 1.5rem;
+.report {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: var(--control-size);
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  transition:
+    background-color var(--transition),
+    scale var(--transition);
+}
+
+.report svg {
+  flex-shrink: 0;
+}
+
+.report-count {
+  display: block;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+@media (hover: hover) {
+  .report:hover {
+    background: var(--color-accent-light);
   }
+}
+
+.report:active {
+  scale: var(--press-scale);
+}
+
+.postings {
+  display: grid;
+  gap: 1.25rem;
 }
 </style>
