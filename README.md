@@ -19,7 +19,7 @@ This is a learning and portfolio project, not a public product.
 
 - Posting: up to 10 items with optional photos, then a pickup spot chosen on the map or from address suggestions while typing, with an editable address filled in from the pin. Publishing requires signing in, uploads the photos to Supabase Storage and saves the posting in one database transaction; the draft is kept while you sign in. Anonymous by default, or with a display name.
 
-- AI item suggestions: after choosing a group photo (up to 4 MB), a signed-in user can let AI suggest an editable entry for each object in it. The photo is sent to Cloudflare for analysis, isn't stored by VerschenkMap, and suggestions only fill an empty item list.
+- AI item suggestions: after choosing a group photo (up to 4 MB), a signed-in user can let AI suggest an editable entry for each object in it. A copy of the photo without its metadata is sent to Cloudflare for analysis and isn't stored by VerschenkMap, and suggestions only fill an empty item list.
 
 **Planned**
 
@@ -44,7 +44,7 @@ npm install
 npm run dev
 ```
 
-Accounts need a Supabase project, and the pickup-address search needs a Geoapify key; everything else works without them. Copy `.env.example` to `.env.local` and set your project URL and **publishable** key (Project Settings → API Keys). Never put a secret or `service_role` key in a `VITE_` variable: it ends up in the public bundle. In the Supabase dashboard, under Authentication → URL Configuration, set the Site URL to `http://localhost:5173` and add `http://localhost:5173/**` to the redirect URLs, so email confirmation links return to the app.
+Accounts need a Supabase project, and the pickup-address search needs a Geoapify key; everything else works without them. Copy `.env.example` to `.env.local` and set your project URL and **publishable** key (Project Settings → API Keys). Never put a secret or `service_role` key in a `VITE_` variable: it would end up in the public bundle, so `npm run dev` and `npm run build` refuse to start with one, or with a malformed value. In the Supabase dashboard, under Authentication → URL Configuration, set the Site URL to `http://localhost:5173` and add `http://localhost:5173/**` to the redirect URLs, so email confirmation links return to the app.
 
 For address suggestions when posting, create an API key at [Geoapify](https://myprojects.geoapify.com/) and set it as `VITE_GEOAPIFY_API_KEY`. The key is visible to anyone using the app, so restrict it before use: in the key's settings, add `http://localhost:5173` (and the demo's origin, such as `https://<project>.vercel.app`, if deployed) under **Allowed origins** or **Allowed HTTP referrers**. The CORS setting doesn't protect the key. The free plan allows 3,000 requests a day and requires visible "Powered by Geoapify" and OpenStreetMap attribution, which the posting page shows below the address field. Without the key, the pickup location is chosen on the map and the address typed by hand.
 

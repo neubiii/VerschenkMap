@@ -141,8 +141,8 @@ async function suggest() {
               <InfoIcon :size="16" aria-hidden="true" />
               <span class="visually-hidden">How AI uses your photo</span>
             </summary>
-            “Suggest items” sends this photo to Cloudflare for analysis. VerschenkMap stores it only
-            if you publish.
+            “Suggest items” sends a copy of this photo to Cloudflare for analysis, without embedded
+            details such as where it was taken. VerschenkMap doesn’t store that copy.
           </details>
         </div>
         <p v-if="hint" id="suggest-hint" class="hint">{{ hint }}</p>

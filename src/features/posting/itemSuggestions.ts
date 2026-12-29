@@ -1,4 +1,5 @@
 import { accessTokenOf } from '@/supabase'
+import { normalizePhoto } from './normalizePhoto'
 import { MAX_ITEMS } from './postingDraft'
 
 // The limit of api/analyze-items.ts, below Vercel's request limit; posting photos may be 5 MiB.
@@ -49,6 +50,7 @@ function messageFor(status: number) {
     case 400:
     case 415:
       return MESSAGES.unreadable
+    case 408:
     case 504:
       return MESSAGES.timeout
     case 502:
@@ -83,6 +85,13 @@ export async function suggestItems(
   userId: string,
   signal: AbortSignal,
 ): Promise<SuggestionOutcome> {
+  let image: Blob
+  try {
+    image = await normalizePhoto(photo, AI_PHOTO_MAX_BYTES, signal)
+  } catch {
+    return failed(MESSAGES.unreadable)
+  }
+
   let token: string
   try {
     token = await accessTokenOf(userId)
@@ -93,8 +102,8 @@ export async function suggestItems(
   try {
     const response = await fetch('/api/analyze-items', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': photo.type },
-      body: photo,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': image.type },
+      body: image,
       signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
     })
     if (response.status === 429) return failed(await rateLimitMessage(response))

@@ -6,6 +6,7 @@ export const AI_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 
 const MODEL = '@cf/google/gemma-4-26b-a4b-it'
 const AUTH_TIMEOUT_MS = 10_000
+const BODY_TIMEOUT_MS = 30_000
 const USAGE_TIMEOUT_MS = 10_000
 const AI_TIMEOUT_MS = 30_000
 
@@ -16,6 +17,7 @@ type ErrorCode =
   | 'unauthorized'
   | 'auth_unavailable'
   | 'unreadable_request'
+  | 'upload_timeout'
   | 'image_too_large'
   | 'unsupported_image_type'
   | 'account_quota_exhausted'
@@ -24,6 +26,7 @@ type ErrorCode =
   | 'ai_quota_exhausted'
   | 'ai_unavailable'
   | 'ai_malformed_response'
+  | 'cancelled'
 
 type ItemSuggestion = { title: string; description: string }
 
@@ -39,6 +42,14 @@ function isTimeout(error: unknown) {
   return error instanceof Error && error.name === 'TimeoutError'
 }
 
+// For the log. Never the error itself: for a malformed credential, fetch's message repeats it.
+function failureReason(error: unknown) {
+  if (!(error instanceof Error)) return 'unknown'
+  return isRecord(error.cause) && typeof error.cause.code === 'string'
+    ? error.cause.code
+    : error.name
+}
+
 async function verifiedUser(supabaseUrl: string, publishableKey: string, token: string) {
   let response: Response
   try {
@@ -47,7 +58,7 @@ async function verifiedUser(supabaseUrl: string, publishableKey: string, token: 
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     })
   } catch (error) {
-    console.error('analyze-items: Supabase Auth unreachable', isTimeout(error) ? 'timeout' : error)
+    console.error('analyze-items: Supabase Auth unreachable', failureReason(error))
     return 'unavailable'
   }
   if ([400, 401, 403].includes(response.status)) return 'unauthorized'
@@ -74,7 +85,7 @@ async function consumeAnalysis(supabaseUrl: string, publishableKey: string, toke
       signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
     })
   } catch (error) {
-    console.error('analyze-items: usage limit unreachable', isTimeout(error) ? 'timeout' : error)
+    console.error('analyze-items: usage limit unreachable', failureReason(error))
     return 'unavailable'
   }
   const body: unknown = await response.json().catch(() => undefined)
@@ -91,6 +102,9 @@ async function readImage(request: Request) {
   const chunks: Uint8Array[] = []
   if (!request.body) return Buffer.concat(chunks)
   const reader = request.body.getReader()
+  const deadline = AbortSignal.timeout(BODY_TIMEOUT_MS)
+  // Ends a read in progress as if the body were complete, hence the check after the loop.
+  deadline.addEventListener('abort', () => void reader.cancel().catch(() => undefined))
   let size = 0
   try {
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
@@ -104,16 +118,25 @@ async function readImage(request: Request) {
   } catch {
     return 'unreadable'
   }
+  if (deadline.aborted) return 'timeout'
   return Buffer.concat(chunks)
 }
 
-// The declared Content-Type isn't trusted; the file's own signature decides.
+// Recognizes the format, whatever Content-Type was declared. It doesn't show that the image is
+// intact or harmless; nothing here decodes it.
 function imageType(bytes: Uint8Array) {
   const has = (signature: number[], offset = 0) =>
     signature.every((byte, index) => bytes[offset + index] === byte)
   if (has([0xff, 0xd8, 0xff])) return 'image/jpeg'
   if (has([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png'
   if (has([0x52, 0x49, 0x46, 0x46]) && has([0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp'
+}
+
+function unanswered(error: unknown, cancelled: AbortSignal) {
+  if (cancelled.aborted) return fail(499, 'cancelled')
+  if (isTimeout(error)) return fail(504, 'ai_timeout')
+  console.error('analyze-items: Workers AI unreachable', failureReason(error))
+  return fail(503, 'ai_unavailable')
 }
 
 function providerErrorCodes(body: unknown) {
@@ -152,7 +175,13 @@ function toSuggestions(output: unknown): ItemSuggestion[] | undefined {
     .slice(0, MAX_ITEMS)
 }
 
-async function recognizeItems(accountId: string, apiToken: string, image: Buffer, type: string) {
+async function recognizeItems(
+  accountId: string,
+  apiToken: string,
+  image: Buffer,
+  type: string,
+  cancelled: AbortSignal,
+) {
   let response: Response
   try {
     response = await fetch(
@@ -179,20 +208,19 @@ async function recognizeItems(accountId: string, apiToken: string, image: Buffer
           max_completion_tokens: 1500,
           stream: false,
         }),
-        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+        signal: AbortSignal.any([cancelled, AbortSignal.timeout(AI_TIMEOUT_MS)]),
       },
     )
   } catch (error) {
-    if (isTimeout(error)) return fail(504, 'ai_timeout')
-    console.error('analyze-items: Workers AI unreachable', error)
-    return fail(503, 'ai_unavailable')
+    return unanswered(error, cancelled)
   }
 
   let body: unknown
   try {
     body = await response.json()
   } catch (error) {
-    if (isTimeout(error)) return fail(504, 'ai_timeout')
+    // An answer that isn't JSON is judged by its status below.
+    if (!(error instanceof SyntaxError)) return unanswered(error, cancelled)
   }
 
   if (!response.ok) {
@@ -232,13 +260,15 @@ export async function POST(request: Request) {
 
   const image = await readImage(request)
   if (image === 'too_large') return fail(413, 'image_too_large')
+  if (image === 'timeout') return fail(408, 'upload_timeout')
   if (image === 'unreadable') return fail(400, 'unreadable_request')
   const type = imageType(image)
   if (!type) return fail(415, 'unsupported_image_type')
 
+  if (request.signal.aborted) return fail(499, 'cancelled')
   const usage = await consumeAnalysis(supabaseUrl, publishableKey, token)
   if (usage === 'exhausted') return fail(429, 'account_quota_exhausted')
   if (usage === 'unavailable') return fail(503, 'usage_unavailable')
 
-  return recognizeItems(accountId, apiToken, image, type)
+  return recognizeItems(accountId, apiToken, image, type, request.signal)
 }

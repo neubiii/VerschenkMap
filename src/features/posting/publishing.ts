@@ -3,7 +3,8 @@ import { StorageApiError, type PostgrestError } from '@supabase/supabase-js'
 import { createProfile } from '@/features/auth/profile'
 import { useAuthStore } from '@/features/auth/authStore'
 import { accountClient } from '@/supabase'
-import { PHOTO_BUCKET } from './postingDraft'
+import { normalizePhoto } from './normalizePhoto'
+import { PHOTO_BUCKET, PHOTO_MAX_BYTES } from './postingDraft'
 
 // The extensions the bucket's upload policy allows, for each type in PHOTO_TYPES.
 const PHOTO_EXTENSIONS: Record<string, string> = {
@@ -113,6 +114,16 @@ function uploadErrorMessage(error: unknown, userId: string) {
   return 'The server didn’t accept one of the photos.'
 }
 
+async function preparePhoto(file: File) {
+  try {
+    return await normalizePhoto(file, PHOTO_MAX_BYTES)
+  } catch {
+    throw new PublishError(
+      `The photo “${file.name}” couldn’t be prepared for uploading. Replace or remove it, then publish again.`,
+    )
+  }
+}
+
 async function uploadPhotos(userId: string, files: File[], onProgress: (message: string) => void) {
   if (uploads?.userId !== userId) uploads = { userId, paths: new Map() }
   const { paths } = uploads
@@ -125,20 +136,28 @@ async function uploadPhotos(userId: string, files: File[], onProgress: (message:
     unused.map(([, path]) => path),
   )
 
-  // Random and unique, as the upload policy requires. Named before uploading, so the tasks below
-  // fail only on their request.
-  const pending = files
-    .filter((file) => !paths.has(file))
-    .map((file) => ({ file, path: `${crypto.randomUUID()}.${PHOTO_EXTENSIONS[file.type]}` }))
+  // One at a time, since a decoded photo takes far more memory than its file. Paths are random and
+  // unique, as the upload policy requires.
+  const missing = files.filter((file) => !paths.has(file))
+  const pending: { file: File; photo: Blob; path: string }[] = []
+  for (const file of missing) {
+    onProgress(`Preparing photos: ${pending.length} of ${missing.length} done…`)
+    const photo = await preparePhoto(file)
+    if (!isSignedIn(userId)) throw new PublishError(NOT_SIGNED_IN_AS_PUBLISHER)
+    pending.push({ file, photo, path: `${crypto.randomUUID()}.${PHOTO_EXTENSIONS[photo.type]}` })
+  }
   let uploaded = 0
   const report = () => onProgress(`Uploading photos: ${uploaded} of ${pending.length} done…`)
   if (pending.length) report()
 
   const storage = accountClient(userId).storage.from(PHOTO_BUCKET)
   const results = await Promise.allSettled(
-    pending.map(async ({ file, path }) => {
+    pending.map(async ({ file, photo, path }) => {
       // upsert stays off, so nothing is replaced.
-      const { error } = await storage.upload(path, file, { contentType: file.type, upsert: false })
+      const { error } = await storage.upload(path, photo, {
+        contentType: photo.type,
+        upsert: false,
+      })
       if (error) {
         // In case the file was stored although the response was lost.
         removePhotos(userId, [path])

@@ -5,6 +5,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { AI_MAX_REQUEST_BYTES, POST as analyzeItems } from './api/analyze-items.ts'
+import { checkClientEnv } from './clientEnv.ts'
 
 // The variables api/analyze-items.ts reads. Loaded into this Node process only; Vite exposes
 // only VITE_ variables to the browser, and only through import.meta.env.
@@ -61,9 +62,16 @@ function analyzeItemsDevApi(): Plugin {
         for (const [name, value] of Object.entries(req.headers)) {
           if (typeof value === 'string') headers.set(name, value)
         }
+        const disconnected = new AbortController()
+        res.on('close', () => disconnected.abort())
         try {
           const response = await analyzeItems(
-            new Request('http://localhost/api/analyze-items', { method: 'POST', headers, body }),
+            new Request('http://localhost/api/analyze-items', {
+              method: 'POST',
+              headers,
+              body,
+              signal: disconnected.signal,
+            }),
           )
           res.writeHead(response.status, Object.fromEntries(response.headers))
           res.end(Buffer.from(await response.arrayBuffer()))
@@ -78,6 +86,7 @@ function analyzeItemsDevApi(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    checkClientEnv(),
     vue(),
     vueDevTools(),
     analyzeItemsDevApi(),
