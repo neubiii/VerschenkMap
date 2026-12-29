@@ -17,10 +17,7 @@ const props = defineProps<{
   approach: PhotoApproach
 }>()
 
-const emit = defineEmits<{
-  back: []
-  next: []
-}>()
+const emit = defineEmits<{ next: []; back: [] }>()
 
 const items = defineModel<DraftItem[]>('items', { required: true })
 const groupPhoto = defineModel<File>('groupPhoto')

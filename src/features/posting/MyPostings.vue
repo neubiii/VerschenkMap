@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { PackageIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
+import { ArrowDownIcon, PackageIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import OwnPostingCard from './OwnPostingCard.vue'
 import {
@@ -10,12 +10,14 @@ import {
   type OwnPosting,
   type OwnPostingsState,
 } from './ownPostings'
+import { pendingReportsText, setPendingReports } from './pendingReports'
 
 const emit = defineEmits<{ state: [state: OwnPostingsState] }>()
 
 const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const state = shallowRef<OwnPostingsState>({ status: 'loading' })
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 // The outcome of an edit, a withdrawal or an unconfirmed change.
 const notice = ref('')
 // The request in flight, aborted when a newer one starts or this section unmounts.
@@ -31,15 +33,25 @@ const statusMessage = computed(() => {
   return `${count} ${count === 1 ? 'posting' : 'postings'}.`
 })
 
-const postings = computed(() => (state.value.status === 'loaded' ? state.value.postings : []))
-const reportedCount = computed(
-  () =>
-    postings.value
-      .flatMap(({ items }) => items)
-      .filter((item) => displayStatus(item) === 'reported').length,
-)
+const reported = computed(() => {
+  if (state.value.status !== 'loaded') return []
+  return state.value.postings
+    .map(({ id, createdAt, items }) => ({
+      id,
+      createdAt,
+      count: items.filter((item) => displayStatus(item) === 'reported').length,
+    }))
+    .filter(({ count }) => count > 0)
+})
 
-watch(state, (current) => emit('state', current))
+watch(state, (current) => {
+  emit('state', current)
+  if (current.status !== 'loaded') return
+  setPendingReports(
+    current.userId,
+    reported.value.reduce((total, { count }) => total + count, 0),
+  )
+})
 
 // Resets to loading first, so one account's postings are never shown while another's load.
 // Returns whether the postings loaded, or undefined if a newer read or account replaced this one.
@@ -82,6 +94,13 @@ function removePosting(id: string, photosRemoved: boolean) {
     ? 'Posting withdrawn.'
     : 'Posting withdrawn. Its photos couldn’t be deleted, so they may stay reachable at their old links.'
   heading.value?.focus()
+}
+
+function showPosting(id: string) {
+  const title = document.getElementById(`posting-${id}-title`)
+  title?.focus({ preventScroll: true })
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  title?.closest('article')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
 }
 
 // Reading the postings again shows what was actually saved. The notice waits for the read, so it
@@ -134,12 +153,24 @@ onBeforeUnmount(() => {
     </h2>
     <div class="postings-status">
       <p class="hint" role="status">{{ statusMessage }}</p>
-      <p v-if="reportedCount" class="hint">
-        {{ reportedCount }} {{ reportedCount === 1 ? 'item was' : 'items were' }} reported
-        collected. Check whether {{ reportedCount === 1 ? 'it’s' : 'they’re' }} gone.
-      </p>
       <p :class="{ notice }" role="status">{{ notice }}</p>
     </div>
+
+    <section v-if="reported.length" class="reports" aria-labelledby="reports-heading">
+      <h3 id="reports-heading" class="reports-title">Collection reports</h3>
+      <p class="hint">Confirm collected items or dismiss incorrect reports.</p>
+      <ul class="report-list">
+        <li v-for="{ id, createdAt, count } in reported" :key="id">
+          <button class="report" type="button" @click="showPosting(id)">
+            <span>
+              <strong class="report-count">{{ pendingReportsText(count) }}</strong>
+              <span class="hint">Posting from {{ dateFormat.format(createdAt) }}</span>
+            </span>
+            <ArrowDownIcon :size="16" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+    </section>
 
     <div v-if="state.status === 'loading'" class="postings" aria-hidden="true">
       <div v-for="n in 2" :key="n" class="skeleton"></div>
@@ -200,6 +231,69 @@ onBeforeUnmount(() => {
 
 .postings-status .notice {
   margin-top: 0.75rem;
+}
+
+.reports {
+  margin-bottom: 1.25rem;
+  padding: 0.875rem 1rem 1rem;
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-panel);
+}
+
+.reports-title {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.report-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: var(--control-size);
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  transition:
+    background-color var(--transition),
+    scale var(--transition);
+}
+
+.report svg {
+  flex-shrink: 0;
+}
+
+.report-count {
+  display: block;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+@media (hover: hover) {
+  .report:hover {
+    background: var(--color-accent-light);
+  }
+}
+
+.report:active {
+  scale: var(--press-scale);
 }
 
 .postings {

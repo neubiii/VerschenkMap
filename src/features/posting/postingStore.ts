@@ -13,6 +13,12 @@ import {
 
 export const DRAFT_STEPS = ['choose', 'edit', 'location', 'review'] as const
 export type DraftStep = (typeof DRAFT_STEPS)[number]
+export const STEP_LABELS: Record<DraftStep, string> = {
+  choose: 'Photos',
+  edit: 'Items',
+  location: 'Pickup',
+  review: 'Review',
+}
 export type PostingStep = DraftStep | 'published'
 
 // A store rather than PostingView's state, so the draft and its photos survive leaving the page,

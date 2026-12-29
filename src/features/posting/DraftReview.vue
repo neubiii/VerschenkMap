@@ -23,6 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: []
   editLocation: []
+  back: []
   // With a name only when the account has no profile yet.
   publish: [newDisplayName?: string]
   retry: []
@@ -57,6 +58,7 @@ function publish(submit: () => void) {
     submit-verb="publish"
     @edit="emit('edit')"
     @edit-location="emit('editLocation')"
+    @back="emit('back')"
     @submit="emit('publish', $event)"
   >
     <template #action="{ submit, nameReady }">

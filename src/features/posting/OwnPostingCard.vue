@@ -9,6 +9,7 @@ import {
   type OwnPosting,
   type OwnPostingItem as Item,
 } from './ownPostings'
+import { recheckAfter } from './pendingReports'
 
 const props = defineProps<{
   // The account the posting belongs to, which every change is sent as.
@@ -94,7 +95,7 @@ async function withdraw() {
   if (mutating.value) return
   mutating.value = true
   withdrawing.value = true
-  const result = await withdrawPosting(props.userId, props.posting)
+  const result = await recheckAfter(props.userId, withdrawPosting(props.userId, props.posting))
   if (result.status === 'withdrawn') emit('withdrawn', result.photosRemoved)
   else emit('unconfirmed')
 }
@@ -107,7 +108,7 @@ async function withdraw() {
   >
     <div class="summary">
       <p :id="elementId('date')" class="date">Posted {{ dateFormat.format(posting.createdAt) }}</p>
-      <h3 :id="elementId('title')" class="count">{{ itemCountText(posting) }}</h3>
+      <h3 :id="elementId('title')" class="count" tabindex="-1">{{ itemCountText(posting) }}</h3>
       <ul class="tally">
         <li v-for="entry in tally" :key="entry.status">
           <span :class="['status-mark', entry.status]"></span>

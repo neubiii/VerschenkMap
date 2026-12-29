@@ -51,7 +51,7 @@ function next() {
     </p>
 
     <div class="step-actions">
-      <button class="button button-primary next" type="submit">
+      <button class="button button-primary" type="submit">
         Next: items
         <ArrowRightIcon :size="18" aria-hidden="true" />
       </button>
@@ -63,10 +63,6 @@ function next() {
 .approach-form {
   display: grid;
   gap: 1rem;
-}
-
-.next {
-  margin-left: auto;
 }
 
 .approach {
@@ -137,10 +133,6 @@ function next() {
   height: 6rem;
   background: var(--color-card-butter);
   border-radius: var(--radius-tile);
-}
-
-.picture.individual {
-  background: var(--color-card-sky);
 }
 
 .pictured {

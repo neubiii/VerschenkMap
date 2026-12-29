@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CheckIcon } from '@lucide/vue'
-import { DRAFT_STEPS, type DraftStep, type PostingStep } from './postingStore'
+import { DRAFT_STEPS, STEP_LABELS, type DraftStep, type PostingStep } from './postingStore'
 
 const props = defineProps<{
   step: PostingStep
@@ -15,13 +15,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [step: DraftStep]
 }>()
-
-const LABELS: Record<DraftStep, string> = {
-  choose: 'Photos',
-  edit: 'Items',
-  location: 'Pickup',
-  review: 'Review',
-}
 
 const steps = computed(() => {
   const published = props.step === 'published'
@@ -61,7 +54,7 @@ const steps = computed(() => {
           <template v-else>{{ index + 1 }}</template>
         </span>
         <span class="step-label">
-          {{ LABELS[name] }}
+          {{ STEP_LABELS[name] }}
           <span v-if="done" class="visually-hidden">(done)</span>
         </span>
       </component>
@@ -71,8 +64,10 @@ const steps = computed(() => {
 
 <style scoped>
 .steps {
+  --mark-size: 2rem;
+
   display: flex;
-  margin: 0 0 1.5rem;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -121,7 +116,7 @@ button.step-content:active {
 /* The line from the previous step: dashed until this step is reached. */
 .step + .step::before {
   position: absolute;
-  top: 1rem;
+  top: calc(var(--mark-size) / 2);
   right: calc(50% + 1.375rem);
   left: calc(-50% + 1.375rem);
   content: '';
@@ -137,8 +132,8 @@ button.step-content:active {
 .step-mark {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--mark-size);
+  height: var(--mark-size);
   font-weight: 700;
   line-height: 1;
   background: var(--color-surface);
@@ -169,5 +164,16 @@ button.step-content:active {
 
 .current .step-label {
   font-weight: 700;
+}
+
+@media (width < 48rem) or (height < 36rem) {
+  .steps {
+    --mark-size: 1.625rem;
+  }
+
+  .step-content {
+    gap: 0.125rem;
+    font-size: 0.8125rem;
+  }
 }
 </style>

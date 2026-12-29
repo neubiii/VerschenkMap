@@ -2,12 +2,14 @@
 import { computed, onBeforeUnmount, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { ArrowLeftIcon, CheckIcon, RotateCwIcon } from '@lucide/vue'
+import { CheckIcon, RotateCwIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
+import { focusPageHeading } from '@/components/layout/focusPageHeading'
 import { confirmLogOutKey } from '@/features/auth/auth'
 import { useAuthStore } from '@/features/auth/authStore'
 import { itemCountText } from '@/features/discovery/postingText'
 import EditItemsStep from './EditItemsStep.vue'
+import ExitEditing from './ExitEditing.vue'
 import { fetchOwnPosting, type EditablePosting } from './ownPostings'
 import PickupLocationPicker from './PickupLocationPicker.vue'
 import { hasTitle, type PhotoApproach } from './postingDraft'
@@ -97,7 +99,7 @@ async function load() {
 
 // The retry button disappears while loading, so focus moves to the heading.
 function retry() {
-  heading.value?.focus()
+  focusPageHeading(heading.value)
   void load()
 }
 
@@ -153,7 +155,7 @@ async function save(newDisplayName?: string) {
     outcome.status === 'outdated'
       ? 'Nothing was saved, because an item was marked as taken meanwhile. It’s shown as it is now, and your other changes are kept. Check them before you save again.'
       : 'Your changes couldn’t be confirmed, and the posting doesn’t show them yet. They’re kept here, so you can save again.'
-  heading.value?.focus()
+  focusPageHeading(heading.value)
 }
 
 function confirmLeaving() {
@@ -181,14 +183,7 @@ watch(hasUnsaved, (value) => {
 })
 
 // As in PostingView: the focused button disappears with its step.
-watch(
-  step,
-  () => {
-    heading.value?.focus()
-    heading.value?.scrollIntoView({ block: 'nearest' })
-  },
-  { flush: 'post' },
-)
+watch(step, () => focusPageHeading(heading.value), { flush: 'post' })
 
 // Messages about an earlier save may no longer apply once the posting is edited.
 watch(step, () => {
@@ -211,14 +206,29 @@ onBeforeUnmount(() => {
 
 <template>
   <DashboardLayout>
+    <header class="page-header">
+      <div class="page-heading">
+        <h1 ref="heading" class="page-title" tabindex="-1">
+          {{ state.status === 'loaded' ? STEP_HEADINGS[step] : 'Edit posting' }}
+        </h1>
+        <p v-if="state.status === 'loaded'" class="hint">
+          {{ itemCountText(state.posting) }}, posted
+          {{ dateFormat.format(state.posting.createdAt) }}. Nothing changes until you save in the
+          last step.
+        </p>
+      </div>
+      <div v-if="state.status === 'loaded'" class="page-bar">
+        <PostingSteps
+          :step="step"
+          :open-up-to="openUpTo"
+          :open-from="FIRST_STEP"
+          :locked="saving"
+          @open="openStep"
+        />
+      </div>
+    </header>
+
     <div class="page page-wide">
-      <RouterLink class="button button-tertiary back" :to="POSTED_ITEMS">
-        <ArrowLeftIcon :size="18" aria-hidden="true" />
-        Posted items
-      </RouterLink>
-      <h1 ref="heading" class="page-title" tabindex="-1">
-        {{ state.status === 'loaded' ? STEP_HEADINGS[step] : 'Edit posting' }}
-      </h1>
       <p v-if="state.status === 'loading'" class="hint" role="status">Loading your posting…</p>
       <div v-if="state.status === 'loading'" class="skeleton" aria-hidden="true"></div>
 
@@ -230,25 +240,15 @@ onBeforeUnmount(() => {
           <RotateCwIcon :size="18" aria-hidden="true" />
           Try again
         </button>
+        <RouterLink class="button" :to="POSTED_ITEMS">See your posted items</RouterLink>
       </div>
 
       <div v-else-if="state.status === 'missing'" class="panel list-message">
         <p role="alert">You have no such posting. It may have been withdrawn.</p>
+        <RouterLink class="button" :to="POSTED_ITEMS">See your posted items</RouterLink>
       </div>
 
       <template v-else-if="state.status === 'loaded' && edit">
-        <p class="hint posting-hint">
-          {{ itemCountText(state.posting) }}, posted
-          {{ dateFormat.format(state.posting.createdAt) }}. Nothing changes until you save in the
-          last step.
-        </p>
-        <PostingSteps
-          :step="step"
-          :open-up-to="openUpTo"
-          :open-from="FIRST_STEP"
-          :locked="saving"
-          @open="openStep"
-        />
         <p :class="['edit-notice', { notice }]" role="status">{{ notice }}</p>
 
         <div :key="step" class="appear">
@@ -265,9 +265,11 @@ onBeforeUnmount(() => {
             v-model:address="edit.pickupAddress"
             v-model:filled-address="edit.filledPickupAddress"
             v-model:show-identity="edit.showIdentity"
-            @back="step = 'edit'"
             @review="step = 'review'"
-          />
+            @back="openStep('edit')"
+          >
+            <template #exit><ExitEditing /></template>
+          </PickupLocationPicker>
           <PostingReview
             v-else-if="edit.pickupLocation"
             :approach="approach"
@@ -282,8 +284,10 @@ onBeforeUnmount(() => {
             submit-verb="save"
             @edit="step = 'edit'"
             @edit-location="step = 'location'"
+            @back="openStep('location')"
             @submit="save"
           >
+            <template #exit><ExitEditing /></template>
             <template #action="{ submit, nameReady }">
               <!-- aria-disabled rather than disabled, so the button keeps focus while saving. -->
               <button
@@ -307,14 +311,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.back {
-  margin: 0 0 0.5rem -0.625rem;
-}
-
-.posting-hint {
-  margin-bottom: 1.25rem;
-}
-
 .edit-notice {
   margin-bottom: 1rem;
 }

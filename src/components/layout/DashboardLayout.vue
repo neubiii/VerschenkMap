@@ -52,6 +52,32 @@ defineSlots<{
   background: var(--color-canvas);
 }
 
+/* Not a grid, whose row the sticky header couldn't leave. The padding keeps focused and scrolled-to
+  content clear of the header. */
+.dashboard-main:has(> .page-header) {
+  display: block;
+  scroll-padding-top: 10rem;
+}
+
+.dashboard-main:has(> .page-header .steps) {
+  scroll-padding-top: 13rem;
+}
+
+.dashboard-main:has(> .page-header .steps + .tabs) {
+  scroll-padding-top: 16rem;
+}
+
+@media (width < 48rem) or (height < 36rem) {
+  .dashboard-main:has(> .page-header),
+  .dashboard-main:has(> .page-header .steps) {
+    scroll-padding-top: 5.5rem;
+  }
+
+  .dashboard-main:has(> .page-header .steps + .tabs) {
+    scroll-padding-top: 8.5rem;
+  }
+}
+
 @media (width < 48rem) {
   .dashboard {
     grid-template-columns: minmax(0, 1fr);

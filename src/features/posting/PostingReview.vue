@@ -30,11 +30,14 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: []
   editLocation: []
+  back: []
   // With a name only when the account has no profile yet.
   submit: [newDisplayName?: string]
 }>()
 
 defineSlots<{
+  // Beside the back button.
+  exit?: () => unknown
   // The button that sends the posting. `submit` checks the display name first.
   action: (props: { submit: () => void; nameReady: boolean }) => unknown
   // The outcome, below the buttons.
@@ -145,12 +148,15 @@ function submit() {
 
 <template>
   <div class="review">
-    <TabList v-model="tab" :tabs="tabs" label="Review your posting" name="review" />
+    <!-- Below the steps in the page header. Deferred, as the header can mount together with this. -->
+    <Teleport defer to=".page-bar">
+      <TabList v-model="tab" :tabs="tabs" label="Review your posting" name="review" />
+    </Teleport>
 
     <div
       id="review-panel"
       :key="tab"
-      class="review-panel appear"
+      class="appear"
       role="tabpanel"
       :aria-labelledby="`review-tab-${tab}`"
     >
@@ -308,11 +314,12 @@ function submit() {
           class="button"
           type="button"
           :aria-disabled="locked"
-          @click="locked || emit('editLocation')"
+          @click="locked || emit('back')"
         >
           <ArrowLeftIcon :size="18" aria-hidden="true" />
-          Back<span class="visually-hidden"> to pickup location</span>
+          Back<span class="visually-hidden"> to pickup</span>
         </button>
+        <slot name="exit"></slot>
         <slot name="action" :submit="submit" :name-ready="nameReady"></slot>
       </div>
 
@@ -326,12 +333,6 @@ function submit() {
 </template>
 
 <style scoped>
-.review-panel {
-  padding: 1rem;
-  background: #fffae5;
-  border-radius: var(--radius-container);
-}
-
 .information {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));

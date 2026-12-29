@@ -8,6 +8,7 @@ import CollectedItems from '@/features/discovery/CollectedItems.vue'
 import type { CollectedItemsState } from '@/features/discovery/collectedItems'
 import MyPostings from '@/features/posting/MyPostings.vue'
 import type { OwnPostingsState } from '@/features/posting/ownPostings'
+import { pendingReportCount, pendingReportsText } from '@/features/posting/pendingReports'
 import { useAuthStore } from './authStore'
 import ProfileOverview from './ProfileOverview.vue'
 
@@ -29,6 +30,13 @@ const tab = computed<ProfileTab>({
   set: (id) => {
     void router.replace({ query: id === 'information' ? {} : { tab: id } })
   },
+})
+
+const tabs = computed(() => {
+  const count = pendingReportCount(currentUser.value?.id)
+  if (!count) return TABS
+  const badge = { count, description: pendingReportsText(count) }
+  return TABS.map((entry) => (entry.id === 'posted' ? { ...entry, badge } : entry))
 })
 
 const postingsState = shallowRef<OwnPostingsState>({ status: 'loading' })
@@ -55,26 +63,29 @@ watch(currentUser, (user) => {
 
 <template>
   <DashboardLayout>
-    <div class="page page-wide">
-      <h1 class="page-title">Profile</h1>
+    <header class="page-header">
+      <div class="page-heading">
+        <h1 class="page-title">Profile</h1>
+      </div>
+      <div v-if="currentUser" class="page-bar">
+        <TabList v-model="tab" :tabs="tabs" label="Profile" name="profile" />
+      </div>
+    </header>
 
-      <template v-if="currentUser">
-        <TabList v-model="tab" :tabs="TABS" label="Profile" name="profile" />
-
-        <div id="profile-panel" role="tabpanel" :aria-labelledby="`profile-tab-${tab}`">
-          <ProfileOverview
-            v-if="tab === 'information'"
-            class="appear"
-            :postings="ownPostings"
-            :postings-failed="postingsState.status === 'failed'"
-            :collected-count="collectedCount"
-            :collected-failed="collectedState.status === 'failed'"
-          />
-          <!-- Stays mounted, so an open question or a change being saved survives switching tabs. -->
-          <MyPostings v-show="tab === 'posted'" @state="postingsState = $event" />
-          <CollectedItems v-show="tab === 'taken'" @state="collectedState = $event" />
-        </div>
-      </template>
+    <div v-if="currentUser" class="page page-wide">
+      <div id="profile-panel" role="tabpanel" :aria-labelledby="`profile-tab-${tab}`">
+        <ProfileOverview
+          v-if="tab === 'information'"
+          class="appear"
+          :postings="ownPostings"
+          :postings-failed="postingsState.status === 'failed'"
+          :collected-count="collectedCount"
+          :collected-failed="collectedState.status === 'failed'"
+        />
+        <!-- Stays mounted, so an open question or a change being saved survives switching tabs. -->
+        <MyPostings v-show="tab === 'posted'" @state="postingsState = $event" />
+        <CollectedItems v-show="tab === 'taken'" @state="collectedState = $event" />
+      </div>
     </div>
   </DashboardLayout>
 </template>

@@ -107,7 +107,8 @@ function countLabel() {
 }
 
 .radius-option:has(:checked) {
-  border-color: var(--color-black);
+  font-weight: 600;
+  border-color: var(--color-line);
 }
 
 .radius-option:has(:focus-visible) {

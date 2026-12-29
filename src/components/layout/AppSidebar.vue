@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import { BookmarkIcon, MapIcon, SquarePlusIcon, UserRoundIcon } from '@lucide/vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import LogOutButton from '@/features/auth/LogOutButton.vue'
 import { unseenSaveAccount } from '@/features/discovery/unseenSave'
+import {
+  pendingReportCount,
+  pendingReportsText,
+  refreshPendingReports,
+} from '@/features/posting/pendingReports'
 
 const { currentUser } = storeToRefs(useAuthStore())
 const route = useRoute()
@@ -15,6 +20,22 @@ const profileCurrent = computed(() => {
   if (route.name === 'profile') return 'page'
   return route.name === 'edit-posting' ? 'true' : undefined
 })
+
+const reportCount = computed(() => pendingReportCount(currentUser.value?.id))
+
+// Every view has its own sidebar, so this also runs on each navigation. Profile loads the postings
+// themselves and sets the count from them.
+function refreshReports() {
+  if (route.name !== 'profile') void refreshPendingReports(currentUser.value?.id)
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') refreshReports()
+}
+
+watch(() => currentUser.value?.id, refreshReports, { immediate: true })
+onMounted(() => document.addEventListener('visibilitychange', onVisibilityChange))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange))
 </script>
 
 <template>
@@ -50,7 +71,13 @@ const profileCurrent = computed(() => {
         <li>
           <RouterLink class="nav-item" :to="{ name: 'profile' }" :aria-current="profileCurrent">
             <UserRoundIcon class="nav-icon" :size="20" aria-hidden="true" />
-            <span class="nav-label">Profile</span>
+            <span class="nav-label">
+              Profile
+              <template v-if="reportCount">
+                <span class="badge" aria-hidden="true">{{ reportCount }}</span>
+                <span class="visually-hidden">({{ pendingReportsText(reportCount) }})</span>
+              </template>
+            </span>
           </RouterLink>
         </li>
       </ul>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ArrowRightIcon } from '@lucide/vue'
+import ExitEditing from './ExitEditing.vue'
 import ItemFields from './ItemFields.vue'
 import PhotoPreview from './PhotoPreview.vue'
 import { hasTitle, type PhotoApproach } from './postingDraft'
@@ -72,7 +73,8 @@ function next() {
     </div>
 
     <div class="step-actions">
-      <button class="button button-primary next" type="submit">
+      <ExitEditing />
+      <button class="button button-primary" type="submit">
         Next: pickup
         <ArrowRightIcon :size="18" aria-hidden="true" />
       </button>
@@ -108,10 +110,6 @@ function next() {
   margin: 0.125rem 0 0.5rem;
   white-space: pre-line;
   overflow-wrap: anywhere;
-}
-
-.next {
-  margin-left: auto;
 }
 
 @media (width < 36rem) {

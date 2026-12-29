@@ -147,7 +147,7 @@ One public bucket, `posting-images`, holds group and item photos alike. The buck
 - Reports deleted with a withdrawn posting or a deleted account no longer count. Deleting a reporter's account also lists their reported items again.
 - A dismissed reporter can't report the same item again, even after really collecting it later.
 - Another finder can't report an item while it has an active report, so a second, genuine finder's thanks are refused until the first report is dismissed.
-- Owners aren't notified; they see reports only when they read their postings.
+- Owners get no push or email notification. The app shows a count of reports still to handle, read under the same RLS policy, and the reports themselves with their postings.
 
 **Finder's history:** `my_collected_items()` (`20261228200000_my_collected_items.sql`) is the only way a finder reads their reports. It is read-only, `security definer` with an empty `search_path`, executable only by `authenticated`, takes no arguments and returns the active reports of `auth.uid()` (`42501` when not signed in), newest first.
 

@@ -16,13 +16,13 @@
   --color-accent-hover: #f0c93a;
   --color-accent-light: #ffee97;
   --color-accent-soft: #fff8db;
+  --color-page-header: #fffdf3;
   --color-error: #b3261e;
   --color-available: #a8e0b0;
   --color-available-line: #2e7d4f;
   --color-disabled: #8c8c8c;
   --color-field-line: #858585;
 
-  --color-card-sky: #c6e4fb;
   --color-card-rose: #fbd0e2;
   --color-card-butter: #ffe88a;
 
@@ -204,6 +204,81 @@ body {
   font-size: 0.875rem;
   background: transparent;
   border-color: transparent;
+}
+
+/* How many things wait for an action, beside a navigation link or tab. */
+.badge {
+  display: inline-block;
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  color: var(--color-surface);
+  text-align: center;
+  background: var(--color-black);
+  border-radius: var(--radius-pill);
+}
+
+/* Above a page: its heading, and in a .page-bar its steps or tabs, lined up with a wide page. Stays
+  in view while the page scrolls, above card labels and address suggestions. */
+.page-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.page-heading,
+.page-bar {
+  --edge: max(1.5rem, (100% - 76rem) / 2 + 1.5rem);
+
+  padding: 0.75rem calc(var(--edge) + env(safe-area-inset-right)) 0.75rem var(--edge);
+  background: var(--color-page-header);
+}
+
+.page-heading {
+  padding-top: 3rem;
+}
+
+.page-bar {
+  padding-top: 0;
+}
+
+.page-bar > * + * {
+  margin-top: 0.75rem;
+}
+
+.page-heading .page-title {
+  margin: 0;
+}
+
+/* Too little height for all of it: the heading scrolls away and the steps or tabs stay. Without
+  those, only the space above the heading scrolls away. */
+@media (width < 48rem) or (height < 36rem) {
+  .page-header {
+    top: -2.25rem;
+  }
+
+  .page-header:has(> .page-bar) {
+    display: contents;
+  }
+
+  .page-header > .page-bar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding-block: max(0.375rem, env(safe-area-inset-top)) 0.5rem;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .page-bar > * + * {
+    margin-top: 0.375rem;
+  }
+
+  .page-heading:has(+ .page-bar) {
+    padding-bottom: 0.375rem;
+  }
 }
 
 /* A single-column page beside the navigation, such as Post and Profile. */
@@ -458,16 +533,23 @@ textarea.field-input {
   font-weight: 600;
 }
 
-/* Back and next at the end of a posting step. */
+/* At the end of a posting step: back and exit on the left, the way on on the right. */
 .step-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
-  justify-content: space-between;
+}
+
+.step-actions .button-tertiary {
+  --hover-color: var(--color-surface);
+  --hover-background: var(--color-black);
+
+  font-size: inherit;
 }
 
 .step-actions .button-primary {
+  margin-inline-start: auto;
   padding-inline: 1.75rem;
 }
 
@@ -475,6 +557,11 @@ textarea.field-input {
   .step-actions .button-primary {
     flex: 1;
     padding-inline: 1rem;
+  }
+
+  .page-heading,
+  .page-bar {
+    --edge: 1rem;
   }
 
   .page {

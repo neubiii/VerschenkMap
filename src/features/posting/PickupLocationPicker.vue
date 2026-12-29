@@ -16,9 +16,11 @@ const address = defineModel<string>('address', { required: true })
 const filledAddress = defineModel<string>('filledAddress', { required: true })
 const showIdentity = defineModel<boolean>('showIdentity', { required: true })
 
-const emit = defineEmits<{
-  back: []
-  review: []
+const emit = defineEmits<{ review: []; back: [] }>()
+
+defineSlots<{
+  // Beside the back button.
+  exit?: () => unknown
 }>()
 
 // Street level, so a tap lands on the right side of the road.
@@ -286,7 +288,7 @@ onBeforeUnmount(() => {
       >
         <template #action>
           <button
-            class="button button-tertiary locate"
+            class="button locate"
             type="button"
             :aria-disabled="!!locateRequest"
             @click="useCurrentLocation"
@@ -351,6 +353,7 @@ onBeforeUnmount(() => {
           <ArrowLeftIcon :size="18" aria-hidden="true" />
           Back<span class="visually-hidden"> to items</span>
         </button>
+        <slot name="exit"></slot>
         <button class="button button-primary" type="button" @click="review">
           Next: review
           <ArrowRightIcon :size="18" aria-hidden="true" />
@@ -400,7 +403,9 @@ onBeforeUnmount(() => {
 }
 
 .locate {
-  margin: 0.25rem 0 0 -0.625rem;
+  margin-top: 0.5rem;
+  padding-inline: 0.75rem;
+  font-size: 0.875rem;
 }
 
 /* Clear of the attribution; clicks pass through to the map. */

@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends string">
 const props = defineProps<{
-  tabs: { id: T; label: string }[]
+  // A badge shows a count and says what it counts to assistive tech.
+  tabs: { id: T; label: string; badge?: { count: number; description: string } }[]
   label: string
   // The panel must have the id `${name}-panel` and be labelled by `${name}-tab-${selected}`.
   name: string
@@ -40,6 +41,10 @@ function onKeydown(event: KeyboardEvent, index: number) {
       @keydown="onKeydown($event, index)"
     >
       {{ tab.label }}
+      <template v-if="tab.badge">
+        <span class="badge" aria-hidden="true">{{ tab.badge.count }}</span>
+        <span class="visually-hidden">({{ tab.badge.description }})</span>
+      </template>
     </button>
   </div>
 </template>
@@ -49,7 +54,6 @@ function onKeydown(event: KeyboardEvent, index: number) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem;
-  margin-bottom: 1rem;
 }
 
 .tab {

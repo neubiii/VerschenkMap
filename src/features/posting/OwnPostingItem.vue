@@ -7,6 +7,7 @@ import {
   markItemTaken,
   type OwnPostingItem,
 } from './ownPostings'
+import { recheckAfter } from './pendingReports'
 
 const props = defineProps<{
   // The account the item belongs to, which every change is sent as.
@@ -65,7 +66,7 @@ async function markTaken() {
   if (marking.value || props.locked) return
   marking.value = true
   emit('saving', true)
-  const confirmed = await markItemTaken(props.userId, props.item.id)
+  const confirmed = await recheckAfter(props.userId, markItemTaken(props.userId, props.item.id))
   marking.value = false
   emit('saving', false)
   if (!confirmed) {
@@ -97,7 +98,10 @@ async function dismissReport() {
   if (!report || dismissing.value || props.locked) return
   dismissing.value = true
   emit('saving', true)
-  const confirmed = await dismissCollectionReport(props.userId, report.id)
+  const confirmed = await recheckAfter(
+    props.userId,
+    dismissCollectionReport(props.userId, report.id),
+  )
   dismissing.value = false
   emit('saving', false)
   if (!confirmed) {

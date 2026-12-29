@@ -3,6 +3,7 @@ import { computed, onUnmounted, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { CheckIcon, SquarePlusIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
+import { focusPageHeading } from '@/components/layout/focusPageHeading'
 import { useAuthStore } from '@/features/auth/authStore'
 import DraftReview from './DraftReview.vue'
 import PhotoApproachChoice from './PhotoApproachChoice.vue'
@@ -45,16 +46,8 @@ const ownedByOtherAccount = computed(
   () => !!draftOwner.value && currentUser.value?.id !== draftOwner.value,
 )
 
-// The focused button disappears with its step, so focus moves to the new heading. Scrolled to
-// separately: Safari doesn't focus tapped buttons, so the heading may still have focus.
-watch(
-  step,
-  () => {
-    heading.value?.focus()
-    heading.value?.scrollIntoView({ block: 'nearest' })
-  },
-  { flush: 'post' },
-)
+// The focused button disappears with its step, so focus moves to the new heading.
+watch(step, () => focusPageHeading(heading.value), { flush: 'post' })
 
 // An error from an earlier attempt may no longer apply once the draft is edited.
 watch(step, () => {
@@ -69,21 +62,21 @@ onUnmounted(() => {
 
 <template>
   <DashboardLayout>
-    <div class="page page-wide">
-      <h1 ref="heading" class="page-title" tabindex="-1">
-        {{ ownedByOtherAccount ? 'Draft of another account' : STEP_HEADINGS[step] }}
-      </h1>
-      <p v-if="step !== 'published' && !ownedByOtherAccount" class="hint draft-hint">
-        Reloading or closing this tab discards your draft.
-      </p>
-      <PostingSteps
-        v-if="!ownedByOtherAccount"
-        :step="step"
-        :open-up-to="openUpTo"
-        :locked="locked"
-        @open="openStep"
-      />
+    <header class="page-header">
+      <div class="page-heading">
+        <h1 ref="heading" class="page-title" tabindex="-1">
+          {{ ownedByOtherAccount ? 'Draft of another account' : STEP_HEADINGS[step] }}
+        </h1>
+        <p v-if="step !== 'published' && !ownedByOtherAccount" class="hint">
+          Reloading or closing this tab discards your draft.
+        </p>
+      </div>
+      <div v-if="!ownedByOtherAccount" class="page-bar">
+        <PostingSteps :step="step" :open-up-to="openUpTo" :locked="locked" @open="openStep" />
+      </div>
+    </header>
 
+    <div class="page page-wide">
       <section v-if="ownedByOtherAccount" class="panel other-account">
         <p v-if="currentUser" class="other-account-text">
           This draft was started with a different account, so it isn’t used for this one. To
@@ -113,8 +106,8 @@ onUnmounted(() => {
           v-model:items="items"
           v-model:group-photo="groupPhoto"
           :approach="approach"
-          @back="step = 'choose'"
           @next="step = 'location'"
+          @back="openStep('choose')"
         />
         <PickupLocationPicker
           v-else-if="step === 'location'"
@@ -122,8 +115,8 @@ onUnmounted(() => {
           v-model:address="pickupAddress"
           v-model:filled-address="filledPickupAddress"
           v-model:show-identity="showIdentity"
-          @back="step = 'edit'"
           @review="step = 'review'"
+          @back="openStep('edit')"
         />
         <DraftReview
           v-else-if="step === 'review' && approach && pickupLocation"
@@ -136,6 +129,7 @@ onUnmounted(() => {
           :publish-state="publishState"
           @edit="step = 'edit'"
           @edit-location="step = 'location'"
+          @back="openStep('location')"
           @publish="publish"
           @retry="retryPublish"
           @stop-trying="stopTrying"
@@ -164,10 +158,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.draft-hint {
-  margin-bottom: 1.25rem;
-}
-
 .other-account {
   display: grid;
   gap: 0.75rem;

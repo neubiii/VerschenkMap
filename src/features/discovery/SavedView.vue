@@ -13,6 +13,7 @@ import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { BookmarkIcon, BookmarkXIcon, MapIcon, RotateCwIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
+import { focusPageHeading } from '@/components/layout/focusPageHeading'
 import { useAuthStore } from '@/features/auth/authStore'
 import {
   removesItem,
@@ -125,7 +126,7 @@ async function loadSaved() {
 // The retry button disappears while loading, so focus moves to the heading.
 function retry() {
   notice.value = ''
-  heading.value?.focus()
+  focusPageHeading(heading.value)
   void loadSaved()
 }
 
@@ -185,7 +186,7 @@ async function remove(userId: string, entry: SavedPosting) {
     entry.status === 'listed'
       ? `Removed “${postingTitle(entry.posting)}” from your Saved items.`
       : 'Removed the posting that’s no longer available from your Saved items.'
-  if (hadFocus) heading.value?.focus()
+  if (hadFocus) focusPageHeading(heading.value)
 }
 
 // The dialog goes away with its entry: closed, removed, no longer listed, or the list reloading.
@@ -195,9 +196,9 @@ watch(
   (entry) => {
     if (entry) return
     selectedId.value = undefined
-    const target = opener?.isConnected ? opener : heading.value
+    if (opener?.isConnected) opener.focus()
+    else focusPageHeading(heading.value)
     opener = undefined
-    target?.focus()
   },
   { flush: 'post' },
 )
@@ -221,7 +222,7 @@ watch(unseenSaveAccount, (userId) => {
   unseenSaveAccount.value = undefined
   const hadFocus = Boolean(document.activeElement?.closest('[data-saved]'))
   void loadSaved()
-  if (hadFocus) heading.value?.focus()
+  if (hadFocus) focusPageHeading(heading.value)
 })
 
 // Covers signing out here or in another tab, and a session that can no longer be refreshed.
@@ -237,12 +238,15 @@ onBeforeUnmount(() => {
 
 <template>
   <DashboardLayout>
-    <div class="page page-wide">
-      <h1 ref="heading" class="page-title" tabindex="-1">Saved items</h1>
-      <div class="saved-status">
+    <header class="page-header">
+      <div class="page-heading">
+        <h1 ref="heading" class="page-title" tabindex="-1">Saved items</h1>
         <p class="hint" role="status">{{ statusMessage }}</p>
-        <p :class="{ notice }" role="status">{{ notice }}</p>
       </div>
+    </header>
+
+    <div class="page page-wide">
+      <p :class="['saved-notice', { notice }]" role="status">{{ notice }}</p>
 
       <ul v-if="state.status === 'loading'" class="saved-list" aria-hidden="true">
         <li v-for="n in 3" :key="n" class="skeleton"></li>
@@ -319,16 +323,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.saved-status {
+.saved-notice {
   margin-bottom: 1.25rem;
 }
 
-.saved-status p {
+.saved-notice:empty {
   margin: 0;
-}
-
-.saved-status .notice {
-  margin-top: 0.75rem;
 }
 
 .saved-list {
