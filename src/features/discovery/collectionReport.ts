@@ -125,11 +125,12 @@ export function reportMessage(outcome: ReportOutcome, item: ListingItem, request
 
 // nearby_postings doesn't say whose a posting is; Row Level Security lets an account read only its
 // own postings.
-export async function fetchOwnPostingIds(userId: string) {
+export async function fetchOwnPostingIds(userId: string, signal: AbortSignal) {
   const { data, error } = await accountClient(userId)
     .from('postings')
     .select('id')
     .eq('owner_id', userId)
+    .abortSignal(signal)
   if (error) throw error
   const rows: { id: string }[] = data
   return new Set(rows.map(({ id }) => id))

@@ -57,11 +57,12 @@ export async function fetchSavedPostings(userId: string, signal: AbortSignal) {
 }
 
 // Row Level Security limits the rows to the account; the filter repeats it so the index is used.
-export async function fetchSavedPostingIds(userId: string) {
+export async function fetchSavedPostingIds(userId: string, signal: AbortSignal) {
   const { data, error } = await accountClient(userId)
     .from('saved_postings')
     .select('posting_id')
     .eq('user_id', userId)
+    .abortSignal(signal)
   if (error) throw error
   const rows: { posting_id: string }[] = data
   return new Set(rows.map((row) => row.posting_id))

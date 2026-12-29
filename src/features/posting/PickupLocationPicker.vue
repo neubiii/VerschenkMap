@@ -4,6 +4,7 @@ import * as L from 'leaflet'
 import { ArrowLeftIcon, ArrowRightIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
+import { afterZoomAnimation, onNavigation } from '@/components/map/mapNavigation'
 import ZoomControls from '@/components/map/ZoomControls.vue'
 import { findAddress, isGeocodingAvailable, type AddressMatch } from './geocoding'
 import PickupAddressField from './PickupAddressField.vue'
@@ -103,8 +104,9 @@ const reviewError = computed(() =>
 function showPin(latlng: L.LatLngLiteral) {
   if (!map) return
   if (pin) pin.setLatLng(latlng)
-  // Not interactive, so a tap on the pin moves it like a tap anywhere else.
-  else pin = L.marker(latlng, { icon: PIN_ICON, interactive: false }).addTo(map)
+  // Not interactive, so a tap on the pin moves it like a tap anywhere else. Without `keyboard: false`
+  // Leaflet would still make it a focusable button.
+  else pin = L.marker(latlng, { icon: PIN_ICON, interactive: false, keyboard: false }).addTo(map)
 }
 
 // The pin gets the new location directly: with the parent's v-model, `location.value` only
@@ -256,20 +258,17 @@ onMounted(() => {
   map.attributionControl.setPrefix(false)
   addOsmTiles(map)
   map.on('click', ({ latlng }) => setLocationFromMap(latlng))
-  // The donor's own navigation outranks a late device position. Not `movestart`: Leaflet also
-  // fires it on resize, such as a mobile browser bar collapsing while the position is pending.
-  map.on('dragstart zoomstart', onMapMoved)
+  // The donor's own navigation outranks a late device position.
+  onNavigation(map, onMapMoved)
   map.on('zoomend', updateZoomLimits)
-  map.on('keydown', ({ originalEvent }) => {
-    if (originalEvent.key.startsWith('Arrow')) onMapMoved()
-  })
   if (location.value) showPin(location.value)
 })
 
 onBeforeUnmount(() => {
   cancelAddressLookup()
   cancelLocate()
-  map?.remove()
+  const removed = map
+  if (removed) afterZoomAnimation(removed, () => removed.remove())
   map = undefined
   pin = undefined
 })

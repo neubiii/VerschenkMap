@@ -2,7 +2,7 @@ import * as L from 'leaflet'
 
 // Development fallback (Mannheim city centre) for maps without a known location. It is never the
 // user's location, and the maps that show it say so.
-export const DEVELOPMENT_CENTER: L.LatLngTuple = [49.4875, 8.466]
+export const DEVELOPMENT_CENTER: L.LatLngLiteral = { lat: 49.4875, lng: 8.466 }
 
 // OSM tile usage policy: single host without subdomains, max zoom 19, visible attribution.
 // Shared by every map, so a different provider for a public demo is a change in one place.

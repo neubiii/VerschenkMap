@@ -55,6 +55,8 @@ function analyzeItemsDevApi(): Plugin {
           res.writeHead(405, { Allow: 'POST' }).end()
           return
         }
+        const disconnected = new AbortController()
+        res.on('close', () => disconnected.abort())
         const body = await readBody(req)
         if (body === 'too_large') return sendError(res, 413, 'image_too_large')
         if (body === 'unreadable') return sendError(res, 400, 'unreadable_request')
@@ -62,8 +64,6 @@ function analyzeItemsDevApi(): Plugin {
         for (const [name, value] of Object.entries(req.headers)) {
           if (typeof value === 'string') headers.set(name, value)
         }
-        const disconnected = new AbortController()
-        res.on('close', () => disconnected.abort())
         try {
           const response = await analyzeItems(
             new Request('http://localhost/api/analyze-items', {

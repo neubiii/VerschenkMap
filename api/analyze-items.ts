@@ -50,19 +50,27 @@ function failureReason(error: unknown) {
     : error.name
 }
 
-async function verifiedUser(supabaseUrl: string, publishableKey: string, token: string) {
+// Each stage below throws once the browser has disconnected, so nothing further starts.
+async function verifiedUser(
+  supabaseUrl: string,
+  publishableKey: string,
+  token: string,
+  cancelled: AbortSignal,
+) {
   let response: Response
   try {
     response = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers: { apikey: publishableKey, Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+      signal: AbortSignal.any([cancelled, AbortSignal.timeout(AUTH_TIMEOUT_MS)]),
     })
   } catch (error) {
+    cancelled.throwIfAborted()
     console.error('analyze-items: Supabase Auth unreachable', failureReason(error))
     return 'unavailable'
   }
   if ([400, 401, 403].includes(response.status)) return 'unauthorized'
   const user: unknown = await response.json().catch(() => undefined)
+  cancelled.throwIfAborted()
   if (!response.ok || !isRecord(user) || typeof user.id !== 'string') {
     console.error('analyze-items: Supabase Auth answered', response.status)
     return 'unavailable'
@@ -71,7 +79,13 @@ async function verifiedUser(supabaseUrl: string, publishableKey: string, token: 
 }
 
 // As the caller, so the database counts for auth.uid(). Only a confirmed count admits the analysis.
-async function consumeAnalysis(supabaseUrl: string, publishableKey: string, token: string) {
+// Cancelling stops waiting for the count, but may not undo it.
+async function consumeAnalysis(
+  supabaseUrl: string,
+  publishableKey: string,
+  token: string,
+  cancelled: AbortSignal,
+) {
   let response: Response
   try {
     response = await fetch(`${supabaseUrl}/rest/v1/rpc/consume_ai_analysis`, {
@@ -82,13 +96,15 @@ async function consumeAnalysis(supabaseUrl: string, publishableKey: string, toke
         'Content-Type': 'application/json',
       },
       body: '{}',
-      signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
+      signal: AbortSignal.any([cancelled, AbortSignal.timeout(USAGE_TIMEOUT_MS)]),
     })
   } catch (error) {
+    cancelled.throwIfAborted()
     console.error('analyze-items: usage limit unreachable', failureReason(error))
     return 'unavailable'
   }
   const body: unknown = await response.json().catch(() => undefined)
+  cancelled.throwIfAborted()
   const remaining = typeof body === 'number' && Number.isInteger(body) && body >= 0 && body <= 9
   if (response.ok && remaining) return 'admitted'
   if (isRecord(body) && body.code === '54000') return 'exhausted'
@@ -102,23 +118,35 @@ async function readImage(request: Request) {
   const chunks: Uint8Array[] = []
   if (!request.body) return Buffer.concat(chunks)
   const reader = request.body.getReader()
-  const deadline = AbortSignal.timeout(BODY_TIMEOUT_MS)
-  // Ends a read in progress as if the body were complete, hence the check after the loop.
-  deadline.addEventListener('abort', () => void reader.cancel().catch(() => undefined))
+  // Ends a read in progress as if the body were complete, hence the checks after the loop.
+  const stop = () => void reader.cancel().catch(() => undefined)
+  let timedOut = false
+  const deadline = setTimeout(() => {
+    timedOut = true
+    stop()
+  }, BODY_TIMEOUT_MS)
+  const cancelled = request.signal
+  cancelled.addEventListener('abort', stop)
   let size = 0
   try {
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
       size += chunk.value.byteLength
       if (size > AI_MAX_REQUEST_BYTES) {
-        reader.cancel().catch(() => undefined)
+        stop()
         return 'too_large'
       }
       chunks.push(chunk.value)
     }
   } catch {
+    cancelled.throwIfAborted()
     return 'unreadable'
+  } finally {
+    clearTimeout(deadline)
+    cancelled.removeEventListener('abort', stop)
+    reader.releaseLock()
   }
-  if (deadline.aborted) return 'timeout'
+  cancelled.throwIfAborted()
+  if (timedOut) return 'timeout'
   return Buffer.concat(chunks)
 }
 
@@ -133,7 +161,7 @@ function imageType(bytes: Uint8Array) {
 }
 
 function unanswered(error: unknown, cancelled: AbortSignal) {
-  if (cancelled.aborted) return fail(499, 'cancelled')
+  cancelled.throwIfAborted()
   if (isTimeout(error)) return fail(504, 'ai_timeout')
   console.error('analyze-items: Workers AI unreachable', failureReason(error))
   return fail(503, 'ai_unavailable')
@@ -240,7 +268,7 @@ async function recognizeItems(
   return Response.json({ items })
 }
 
-export async function POST(request: Request) {
+async function analyzeItems(request: Request) {
   const {
     VITE_SUPABASE_URL: supabaseUrl,
     VITE_SUPABASE_PUBLISHABLE_KEY: publishableKey,
@@ -254,7 +282,7 @@ export async function POST(request: Request) {
 
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
   if (!token) return fail(401, 'unauthorized')
-  const user = await verifiedUser(supabaseUrl, publishableKey, token)
+  const user = await verifiedUser(supabaseUrl, publishableKey, token, request.signal)
   if (user === 'unauthorized') return fail(401, 'unauthorized')
   if (user === 'unavailable') return fail(503, 'auth_unavailable')
 
@@ -265,10 +293,18 @@ export async function POST(request: Request) {
   const type = imageType(image)
   if (!type) return fail(415, 'unsupported_image_type')
 
-  if (request.signal.aborted) return fail(499, 'cancelled')
-  const usage = await consumeAnalysis(supabaseUrl, publishableKey, token)
+  const usage = await consumeAnalysis(supabaseUrl, publishableKey, token, request.signal)
   if (usage === 'exhausted') return fail(429, 'account_quota_exhausted')
   if (usage === 'unavailable') return fail(503, 'usage_unavailable')
 
   return recognizeItems(accountId, apiToken, image, type, request.signal)
+}
+
+export async function POST(request: Request) {
+  try {
+    return await analyzeItems(request)
+  } catch (error) {
+    if (request.signal.aborted) return fail(499, 'cancelled')
+    throw error
+  }
 }
