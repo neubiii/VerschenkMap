@@ -167,11 +167,6 @@ function next() {
   gap: 1rem;
 }
 
-/* Focused only programmatically. */
-.item-card:focus {
-  outline: none;
-}
-
 .remove-item {
   align-self: flex-end;
   margin: auto 0.375rem 0.375rem;

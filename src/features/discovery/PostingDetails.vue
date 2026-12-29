@@ -290,11 +290,6 @@ for (const listed of props.posting.items) {
   margin: 0;
 }
 
-/* Focused only programmatically. */
-.body > [role='status']:focus {
-  outline: none;
-}
-
 .body > .notice {
   margin-bottom: 1.25rem;
 }
@@ -515,6 +510,19 @@ for (const listed of props.posting.items) {
   .actions {
     padding-top: 0.5rem;
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* A desktop window at high browser zoom: the header and actions would take the whole height, so
+   everything scrolls together. */
+@media (width < 30rem) and (height < 24rem) {
+  .details {
+    overflow-y: auto;
+  }
+
+  .body {
+    flex: none;
+    overflow: visible;
   }
 }
 </style>

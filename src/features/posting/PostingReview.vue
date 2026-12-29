@@ -75,7 +75,8 @@ const itemCount = computed(
   () => `${props.items.length} ${props.items.length === 1 ? 'item' : 'items'}`,
 )
 
-const nameReady = computed(() => !props.showIdentity || profile.value.status === 'loaded')
+// Also after a failed load, when `submit` leads to loading the name again.
+const nameReady = computed(() => !props.showIdentity || profile.value.status !== 'loading')
 const needsDisplayName = computed(
   () =>
     props.showIdentity && profile.value.status === 'loaded' && profile.value.displayName === null,

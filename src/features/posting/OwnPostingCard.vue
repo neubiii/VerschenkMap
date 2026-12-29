@@ -4,6 +4,7 @@ import { MapPinIcon, PencilIcon, Trash2Icon, UserIcon } from '@lucide/vue'
 import { trackChange } from '@/accountChanges'
 import { itemCountText } from '@/features/discovery/postingText'
 import OwnPostingItem from './OwnPostingItem.vue'
+import PhotoPreview from './PhotoPreview.vue'
 import {
   displayStatus,
   withdrawPosting,
@@ -128,13 +129,11 @@ async function withdraw() {
         </li>
       </ul>
       <p v-if="allTaken" class="completed-note">This posting no longer appears on the map.</p>
-      <img
+      <PhotoPreview
         v-if="posting.groupPhotoUrl"
         class="posting-photo"
-        :src="posting.groupPhotoUrl"
+        :photo="posting.groupPhotoUrl"
         alt="Your photo of all items"
-        loading="lazy"
-        decoding="async"
       />
     </div>
 
@@ -261,6 +260,11 @@ async function withdraw() {
   letter-spacing: -0.03em;
 }
 
+/* Shown when a collection report's link leads here. */
+.count:focus-visible {
+  outline: var(--focus-ring);
+}
+
 .tally {
   display: flex;
   flex-wrap: wrap;
@@ -284,10 +288,9 @@ async function withdraw() {
 
 /* A fixed shape, so the card has its final size before the photo loads. */
 .posting-photo {
-  display: block;
   width: 100%;
+  max-height: none;
   aspect-ratio: 4 / 3;
-  object-fit: contain;
   background: var(--color-surface);
   border-radius: 0.75rem;
 }

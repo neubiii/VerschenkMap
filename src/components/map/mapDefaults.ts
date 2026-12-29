@@ -4,6 +4,12 @@ import * as L from 'leaflet'
 // user's location, and the maps that show it say so.
 export const DEVELOPMENT_CENTER: L.LatLngLiteral = { lat: 49.4875, lng: 8.466 }
 
+// Leaflet doesn't follow the system's reduced motion setting by itself.
+export function motionOptions(): L.MapOptions {
+  const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  return { zoomAnimation: animate, fadeAnimation: animate, inertia: animate }
+}
+
 // OSM tile usage policy: single host without subdomains, max zoom 19, visible attribution.
 // Shared by every map, so a different provider for a public demo is a change in one place.
 export function addOsmTiles(map: L.Map) {

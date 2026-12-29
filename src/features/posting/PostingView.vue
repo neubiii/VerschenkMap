@@ -8,9 +8,10 @@ import { useAuthStore } from '@/features/auth/authStore'
 import DraftReview from './DraftReview.vue'
 import PhotoApproachChoice from './PhotoApproachChoice.vue'
 import PickupLocationPicker from './PickupLocationPicker.vue'
+import type { PostingStep } from './postingDraft'
 import PostingForm from './PostingForm.vue'
 import PostingSteps from './PostingSteps.vue'
-import { usePostingStore, type PostingStep } from './postingStore'
+import { usePostingStore } from './postingStore'
 
 const STEP_HEADINGS: Record<PostingStep, string> = {
   choose: 'Post free items',

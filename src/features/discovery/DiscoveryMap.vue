@@ -652,7 +652,7 @@ onBeforeUnmount(() => {
 }
 
 .hover-card {
-  width: 19rem;
+  width: min(19rem, calc(100vw - 1rem));
 }
 
 /* Plays when a marker appears (new results, or shown again by the search), not continuously. */

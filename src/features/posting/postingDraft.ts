@@ -1,5 +1,10 @@
 import type { LatLngLiteral } from 'leaflet'
 
+// The steps of posting and of editing a posting.
+export const DRAFT_STEPS = ['choose', 'edit', 'location', 'review'] as const
+export type DraftStep = (typeof DRAFT_STEPS)[number]
+export type PostingStep = DraftStep | 'published'
+
 export type PhotoApproach = 'group' | 'individual'
 
 export const PHOTO_APPROACH_LABELS: Record<PhotoApproach, string> = {

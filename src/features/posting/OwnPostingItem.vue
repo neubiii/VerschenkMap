@@ -8,6 +8,7 @@ import {
   markItemTaken,
   type OwnPostingItem,
 } from './ownPostings'
+import PhotoPreview from './PhotoPreview.vue'
 
 const props = defineProps<{
   // The account the item belongs to, which every change is sent as.
@@ -128,13 +129,11 @@ async function dismissReport() {
 
 <template>
   <li class="item">
-    <img
+    <PhotoPreview
       v-if="item.photoUrl"
       class="item-photo"
-      :src="item.photoUrl"
+      :photo="item.photoUrl"
       :alt="`Your photo of ${item.title}`"
-      loading="lazy"
-      decoding="async"
     />
 
     <div class="item-body">
@@ -268,8 +267,6 @@ async function dismissReport() {
   width: 5rem;
   height: 5rem;
   object-fit: cover;
-  background: var(--color-subtle);
-  border-radius: var(--radius-control);
 }
 
 /* The actions sit beside the text while both fit, and below it otherwise. */
@@ -292,11 +289,6 @@ async function dismissReport() {
   font-size: 1.0625rem;
   line-height: 1.3;
   overflow-wrap: anywhere;
-}
-
-/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
-.item-title:focus {
-  outline: none;
 }
 
 .item-status {

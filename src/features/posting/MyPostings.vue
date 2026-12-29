@@ -279,11 +279,6 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 
-/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
-.my-postings-title:focus {
-  outline: none;
-}
-
 .postings-status {
   margin-bottom: 1.25rem;
 }

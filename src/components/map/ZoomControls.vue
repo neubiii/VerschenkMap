@@ -20,7 +20,7 @@ const emit = defineEmits<{
       type="button"
       aria-label="Zoom out"
       :aria-disabled="!canZoomOut"
-      @click="emit('zoomOut')"
+      @click="canZoomOut && emit('zoomOut')"
     >
       <MinusIcon :size="18" aria-hidden="true" />
     </button>
@@ -29,7 +29,7 @@ const emit = defineEmits<{
       type="button"
       aria-label="Zoom in"
       :aria-disabled="!canZoomIn"
-      @click="emit('zoomIn')"
+      @click="canZoomIn && emit('zoomIn')"
     >
       <PlusIcon :size="18" aria-hidden="true" />
     </button>

@@ -13,11 +13,10 @@ import EditItemsStep from './EditItemsStep.vue'
 import ExitEditing from './ExitEditing.vue'
 import { fetchOwnPosting, type EditablePosting } from './ownPostings'
 import PickupLocationPicker from './PickupLocationPicker.vue'
-import { hasTitle, type PhotoApproach } from './postingDraft'
+import { DRAFT_STEPS, hasTitle, type DraftStep, type PhotoApproach } from './postingDraft'
 import { changesOf, rebase, savePosting, toEdit, type PostingEdit } from './postingEdit'
 import PostingReview from './PostingReview.vue'
 import PostingSteps from './PostingSteps.vue'
-import { DRAFT_STEPS, type DraftStep } from './postingStore'
 
 const props = defineProps<{ postingId: string }>()
 

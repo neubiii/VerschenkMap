@@ -1,8 +1,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import * as L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addOsmTiles } from '@/components/map/mapDefaults'
-import { afterZoomAnimation, onNavigation } from '@/components/map/mapNavigation'
+import { addOsmTiles, motionOptions } from '@/components/map/mapDefaults'
+import { isZoomAnimating, onNavigation, removeMap } from '@/components/map/mapNavigation'
 import type { Posting } from './listing'
 import { daysSince, markerLabel } from './postingText'
 
@@ -90,10 +90,13 @@ export function useDiscoveryLeaflet({
   // Set while a fit runs, so its zoom isn't taken for the visitor's. An animated fit starts zooming
   // a frame later, so this lasts until the fit's moveend.
   let fitting = false
+  // Set while the area waits for a running fit or zoom animation to end before it is framed.
+  let fitWaiting = false
 
-  function fitArea() {
-    if (!map) return
+  function fitWhenIdle() {
+    if (!map || !fitWaiting || fitting || isZoomAnimating(map)) return
     const { center, radius } = area.value
+    fitWaiting = false
     fitting = true
     map.fitBounds(L.latLng(center).toBounds(radius * 2), { padding: FIT_PADDING })
   }
@@ -103,7 +106,8 @@ export function useDiscoveryLeaflet({
     const ring = circleRing(area.value)
     outsideShade?.setLatLngs([WORLD, ring])
     discoveryCircle?.setLatLngs(ring)
-    afterZoomAnimation(map, fitArea)
+    fitWaiting = true
+    fitWhenIdle()
   }
 
   // Markers are sized through CSS, so resizing never recreates them and their ARIA state and focus
@@ -235,6 +239,13 @@ export function useDiscoveryLeaflet({
   watch(postings, showPostings)
   watch(selectedId, closeHoverCard)
 
+  // Before rendering removes the card's button, so focus in the card goes to its marker instead of
+  // being lost.
+  watch(hoveredPosting, (posting, before) => {
+    if (!before || posting?.id === before.id) return
+    if (hoverContent.contains(document.activeElement)) focusPosting(before.id)
+  })
+
   // After rendering, since the card's size decides its place. Also follows a posting whose location
   // or items changed, and closes the card of one no longer shown.
   watch(
@@ -266,7 +277,11 @@ export function useDiscoveryLeaflet({
     if (!container.value) return
 
     // Leaflet itself only follows the window's size.
-    map = L.map(container.value, { zoomControl: false, trackResize: false })
+    map = L.map(container.value, {
+      ...motionOptions(),
+      zoomControl: false,
+      trackResize: false,
+    })
     resizeObserver = new ResizeObserver(() => map?.invalidateSize({ debounceMoveend: true }))
     resizeObserver.observe(container.value)
     addOsmTiles(map)
@@ -288,9 +303,15 @@ export function useDiscoveryLeaflet({
     map.on('zoomend', updateZoomLimits)
     map.on('dragstart zoomstart', closeHoverCard)
     map.on('resize', placeHoverCard)
-    map.on('moveend', () => (fitting = false))
-    onNavigation(map, () => {
-      if (!fitting) onNavigate()
+    map.on('moveend', () => {
+      fitting = false
+      fitWhenIdle()
+    })
+    onNavigation(map, ({ type }) => {
+      // A fit only ever causes a zoomstart; the other events are always the visitor's.
+      if (fitting && type === 'zoomstart') return
+      fitWaiting = false
+      onNavigate()
     })
 
     hoverCard = L.tooltip({ interactive: true, opacity: 1, className: 'listing-tooltip' })
@@ -311,8 +332,7 @@ export function useDiscoveryLeaflet({
     clearTimeout(hoverTimer)
     document.removeEventListener('keydown', closeOnEscape)
     resizeObserver?.disconnect()
-    const removed = map
-    if (removed) afterZoomAnimation(removed, () => removed.remove())
+    if (map) removeMap(map)
     map = undefined
     markers.clear()
   })

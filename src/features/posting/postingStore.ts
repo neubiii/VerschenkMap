@@ -3,7 +3,15 @@ import { defineStore } from 'pinia'
 import type { LatLngLiteral } from 'leaflet'
 import { trackChange } from '@/accountChanges'
 import { useAuthStore } from '@/features/auth/authStore'
-import { createDraftItem, hasTitle, type DraftItem, type PhotoApproach } from './postingDraft'
+import {
+  createDraftItem,
+  DRAFT_STEPS,
+  hasTitle,
+  type DraftItem,
+  type DraftStep,
+  type PhotoApproach,
+  type PostingStep,
+} from './postingDraft'
 import {
   discardUploads,
   publishPosting,
@@ -11,16 +19,6 @@ import {
   type PublishOutcome,
   type PublishState,
 } from './publishing'
-
-export const DRAFT_STEPS = ['choose', 'edit', 'location', 'review'] as const
-export type DraftStep = (typeof DRAFT_STEPS)[number]
-export const STEP_LABELS: Record<DraftStep, string> = {
-  choose: 'Photos',
-  edit: 'Items',
-  location: 'Pickup',
-  review: 'Review',
-}
-export type PostingStep = DraftStep | 'published'
 
 // A store rather than PostingView's state, so the draft and its photos survive leaving the page,
 // such as to sign in before publishing, and a publish in progress finishes even then. Only in

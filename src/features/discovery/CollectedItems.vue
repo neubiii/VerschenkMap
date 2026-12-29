@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { MapIcon, PackageIcon, RotateCwIcon } from '@lucide/vue'
 import { answeredChanges } from '@/accountChanges'
@@ -12,6 +12,7 @@ const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const state = shallowRef<CollectedItemsState>({ status: 'loading' })
+const failedPhotos = reactive(new Set<string>())
 let request: AbortController | undefined
 
 const statusMessage = computed(() => {
@@ -111,12 +112,14 @@ onBeforeUnmount(() => {
     <ul v-else class="item-grid items">
       <li v-for="item in state.items" :key="item.id" class="item-card">
         <img
-          v-if="item.photoUrl"
+          v-if="item.photoUrl && !failedPhotos.has(item.photoUrl)"
+          :key="item.photoUrl"
           class="photo"
           :src="item.photoUrl"
           :alt="`Photo of ${item.title}`"
           loading="lazy"
           decoding="async"
+          @error="failedPhotos.add(item.photoUrl)"
         />
         <span v-else class="photo no-photo">
           <PackageIcon :size="32" :stroke-width="1.5" aria-hidden="true" />
@@ -143,11 +146,6 @@ onBeforeUnmount(() => {
   margin: 0 0 0.25rem;
   font-size: 1.25rem;
   line-height: 1.3;
-}
-
-/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
-.heading:focus {
-  outline: none;
 }
 
 .status {

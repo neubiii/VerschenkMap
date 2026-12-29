@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { PackageIcon } from '@lucide/vue'
 import type { Posting } from './listing'
 import { itemCountText, itemNames, postingAge } from './postingText'
@@ -20,6 +21,8 @@ defineSlots<{
 }>()
 
 const SHOWN_NAMES = 2
+
+const failedPhoto = ref<string>()
 
 function shownNames({ items }: Posting) {
   const names = items.slice(0, SHOWN_NAMES).map(({ title }) => title)
@@ -43,7 +46,16 @@ function open(event: MouseEvent) {
         <h2 class="count">{{ itemCountText(posting) }}</h2>
         <p class="names">{{ shownNames(posting) }}</p>
       </div>
-      <img v-if="photoUrl" class="thumb" :src="photoUrl" alt="" loading="lazy" decoding="async" />
+      <img
+        v-if="photoUrl && photoUrl !== failedPhoto"
+        :key="photoUrl"
+        class="thumb"
+        :src="photoUrl"
+        alt=""
+        loading="lazy"
+        decoding="async"
+        @error="failedPhoto = photoUrl"
+      />
       <span v-else class="thumb thumb-icon">
         <PackageIcon :size="22" aria-hidden="true" />
       </span>

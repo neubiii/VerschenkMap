@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef }
 import * as L from 'leaflet'
 import { ArrowLeftIcon, ArrowRightIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
-import { addOsmTiles, DEVELOPMENT_CENTER } from '@/components/map/mapDefaults'
-import { afterZoomAnimation, onNavigation } from '@/components/map/mapNavigation'
+import { addOsmTiles, DEVELOPMENT_CENTER, motionOptions } from '@/components/map/mapDefaults'
+import { isZoomAnimating, onNavigation, removeMap } from '@/components/map/mapNavigation'
 import ZoomControls from '@/components/map/ZoomControls.vue'
 import { findAddress, isGeocodingAvailable, type AddressMatch } from './geocoding'
 import PickupAddressField from './PickupAddressField.vue'
@@ -54,6 +54,9 @@ const addressState = ref<AddressState>({ status: 'idle' })
 // Kept outside Vue reactivity: proxying Leaflet's internal objects breaks identity checks.
 let map: L.Map | undefined
 let pin: L.Marker | undefined
+// A chosen spot to show once the running zoom animation ends. A newer pin or the donor's own
+// navigation drops it.
+let waitingSpot: L.LatLngLiteral | undefined
 let lookupTimer: ReturnType<typeof setTimeout> | undefined
 let lookupRequest: AbortController | undefined
 // Set while the device's position is requested. That request can't be cancelled, so choosing a
@@ -112,11 +115,24 @@ function showPin(latlng: L.LatLngLiteral) {
 // The pin gets the new location directly: with the parent's v-model, `location.value` only
 // changes once the parent has re-rendered, so reading it back here would return the old value.
 function setLocation(latlng: L.LatLngLiteral) {
+  waitingSpot = undefined
   cancelLocate()
   locateStatus.value = ''
   const rounded = roundLocation(latlng)
   location.value = rounded
   showPin(rounded)
+}
+
+function showSpot(spot: L.LatLngLiteral) {
+  waitingSpot = spot
+  showWaitingSpot()
+}
+
+function showWaitingSpot() {
+  if (!map || !waitingSpot || isZoomAnimating(map)) return
+  const spot = waitingSpot
+  waitingSpot = undefined
+  map.setView(spot, STREET_ZOOM)
 }
 
 function setLocationFromMap(latlng: L.LatLng) {
@@ -187,7 +203,7 @@ function onAddressEdit() {
 function chooseSuggestion(match: AddressMatch) {
   cancelAddressLookup()
   setLocation(match.location)
-  map?.setView(match.location, STREET_ZOOM)
+  showSpot(match.location)
   fillAddress(match, true)
 }
 
@@ -198,6 +214,7 @@ function cancelLocate(message = '') {
 }
 
 function onMapMoved() {
+  waitingSpot = undefined
   cancelLocate('Your location wasn’t used, because you moved the map.')
 }
 
@@ -216,7 +233,7 @@ function useCurrentLocation() {
       locateRequest.value = undefined
       const position = { lat: coords.latitude, lng: coords.longitude }
       setLocation(position)
-      map?.setView(position, STREET_ZOOM)
+      showSpot(position)
       lookUpAddress()
       if (coords.accuracy > PRECISE_METRES) {
         locateStatus.value = 'Your location is only approximate, so check the pin on the map.'
@@ -251,6 +268,7 @@ function review() {
 onMounted(() => {
   if (!container.value) return
   map = L.map(container.value, {
+    ...motionOptions(),
     center: location.value ?? DEVELOPMENT_CENTER,
     zoom: location.value ? STREET_ZOOM : OVERVIEW_ZOOM,
     zoomControl: false,
@@ -261,14 +279,14 @@ onMounted(() => {
   // The donor's own navigation outranks a late device position.
   onNavigation(map, onMapMoved)
   map.on('zoomend', updateZoomLimits)
+  map.on('moveend', showWaitingSpot)
   if (location.value) showPin(location.value)
 })
 
 onBeforeUnmount(() => {
   cancelAddressLookup()
   cancelLocate()
-  const removed = map
-  if (removed) afterZoomAnimation(removed, () => removed.remove())
+  if (map) removeMap(map)
   map = undefined
   pin = undefined
 })
@@ -405,6 +423,38 @@ onBeforeUnmount(() => {
   margin-top: 0.5rem;
   padding-inline: 0.75rem;
   font-size: 0.875rem;
+}
+
+/* A radio option with its label. */
+.choice {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  margin-top: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  cursor: pointer;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
+}
+
+.choice:has(input:checked) {
+  background: var(--color-accent-soft);
+  border-color: var(--color-ink);
+}
+
+.choice input {
+  flex-shrink: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.1875rem 0 0;
+  accent-color: var(--color-ink);
+}
+
+.choice-label {
+  font-weight: 600;
 }
 
 /* Clear of the attribution; clicks pass through to the map. */

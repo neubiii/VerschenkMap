@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CheckIcon } from '@lucide/vue'
-import { DRAFT_STEPS, STEP_LABELS, type DraftStep, type PostingStep } from './postingStore'
+import { DRAFT_STEPS, type DraftStep, type PostingStep } from './postingDraft'
+
+const STEP_LABELS: Record<DraftStep, string> = {
+  choose: 'Photos',
+  edit: 'Items',
+  location: 'Pickup',
+  review: 'Review',
+}
 
 const props = defineProps<{
   step: PostingStep
