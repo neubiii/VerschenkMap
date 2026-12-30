@@ -73,7 +73,8 @@ supabase/               # migrations, Storage bucket, CLI configuration
 3. `create_posting` stores the posting, its items and photo references in one transaction, under an id chosen by the client. Repeating the call creates at most one posting.
 
 - **Giving up a retry:** a user can stop retrying an unclear attempt and edit the draft. Publishing again could then post twice, and the interface says so.
-- **Editing:** `update_posting` saves all changes or none. Photos and taken items can't be edited, and items can't be added or removed.
+- **Editing:** `update_posting` saves all changes or none. Existing photos can be replaced, a group photo only while no item is taken. Photos and items can't be added or removed, and taken items can't be edited.
+- **Replacing photos:** the new photo is uploaded under a new path first. The old one is deleted only once a confirmed answer shows that the posting no longer uses it. After an unclear outcome, saving again reuses the same upload.
 - **Withdrawing:** photos are deleted only once the posting is known to be gone.
 - **Cleanup is best effort:** uploads aren't part of the transaction, so unused photos can stay in Storage. Nothing removes them automatically.
 - **Display name:** a first display name is created in a separate request, so it stays even if publishing or saving then fails.
@@ -87,7 +88,7 @@ supabase/               # migrations, Storage bucket, CLI configuration
 
 ## AI item recognition
 
-`POST /api/analyze-items` takes one photo as the raw body and the user's access token, and returns `{ "items": [{ "title", "description" }] }`. Suggestions only fill an empty item list and always go through the normal review.
+`POST /api/analyze-items` takes one photo as the raw body and the user's access token, and returns `{ "items": [{ "title", "description" }] }`. In the wizard, suggestions only fill an empty item list. In the editor, they are offered for a new group photo, and fill the existing items in order, never adding or removing any. Both go through the normal review.
 
 | Check, in order | Failures |
 |---|---|

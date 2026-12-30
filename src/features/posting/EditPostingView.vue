@@ -14,9 +14,22 @@ import ExitEditing from './ExitEditing.vue'
 import { fetchOwnPosting, type EditablePosting } from './ownPostings'
 import PickupLocationPicker from './PickupLocationPicker.vue'
 import { DRAFT_STEPS, hasTitle, type DraftStep, type PhotoApproach } from './postingDraft'
-import { changesOf, rebase, savePosting, toEdit, type PostingEdit } from './postingEdit'
+import {
+  canReplaceGroupPhoto,
+  changesOf,
+  deleteSuperseded,
+  discardPhotos,
+  finishPhotos,
+  rebase,
+  savePosting,
+  toEdit,
+  toEditedPhotos,
+  type EditedPhotos,
+  type PostingEdit,
+} from './postingEdit'
 import PostingReview from './PostingReview.vue'
 import PostingSteps from './PostingSteps.vue'
+import StepNavigation from './StepNavigation.vue'
 
 const props = defineProps<{ postingId: string }>()
 
@@ -46,6 +59,8 @@ const step = ref<DraftStep>('edit')
 const notice = ref('')
 const saveError = ref('')
 const saving = ref(false)
+const progress = ref('')
+let photos: EditedPhotos | undefined
 // Stays set after the read, so a save's answer can tell whether the page still shows its
 // posting.
 let request: AbortController | undefined
@@ -60,6 +75,15 @@ const changes = computed(() =>
   state.value.status === 'loaded' && edit.value
     ? changesOf(state.value.posting, edit.value)
     : undefined,
+)
+const groupPhotoReplaceable = computed(
+  () => state.value.status === 'loaded' && canReplaceGroupPhoto(state.value.posting),
+)
+const reviewItems = computed(
+  () => edit.value?.items.map((item) => ({ ...item, photo: item.newPhoto ?? item.photo })) ?? [],
+)
+const replacesPhotos = computed(
+  () => !!changes.value?.groupPhoto || !!changes.value?.changed_items.some(({ photo }) => photo),
 )
 const hasUnsaved = computed(() => changes.value !== undefined)
 const openUpTo = computed(() =>
@@ -83,7 +107,14 @@ async function read(): Promise<EditablePosting | 'missing' | 'failed' | undefine
   }
 }
 
+// A running save handles its photos itself.
+function leavePhotos() {
+  if (photos && !saving.value) discardPhotos(photos)
+  photos = undefined
+}
+
 async function load() {
+  leavePhotos()
   state.value = { status: 'loading' }
   edit.value = undefined
   step.value = 'edit'
@@ -91,7 +122,10 @@ async function load() {
   saving.value = false
   const posting = await read()
   if (posting === 'failed') state.value = { status: 'failed' }
-  else if (posting && posting !== 'missing') edit.value = toEdit(posting)
+  else if (posting && posting !== 'missing' && currentUser.value) {
+    photos = toEditedPhotos(currentUser.value.id, posting)
+    edit.value = toEdit(posting)
+  }
 }
 
 function retry() {
@@ -113,16 +147,27 @@ function finish() {
 async function save(newDisplayName?: string) {
   const current = state.value
   const sent = changes.value
-  if (current.status !== 'loaded' || !sent || saving.value) return
+  if (current.status !== 'loaded' || !sent || saving.value || !photos || !request) return
   const ownRequest = request
+  const ownPhotos = photos
   saving.value = true
+  progress.value = ''
   notice.value = saveError.value = ''
   const outcome = await trackChange(
     current.userId,
     'postings',
-    savePosting(current.userId, current.posting.id, sent, newDisplayName),
+    savePosting({
+      posting: current.posting,
+      changes: sent,
+      photos: ownPhotos,
+      newDisplayName,
+      signal: ownRequest.signal,
+      onProgress: (message) => {
+        if (ownRequest === request) progress.value = message
+      },
+    }),
   )
-  if (ownRequest !== request) return
+  if (ownRequest !== request || outcome.status === 'cancelled') return
 
   if (outcome.status === 'saved') {
     finish()
@@ -145,14 +190,17 @@ async function save(newDisplayName?: string) {
         : 'Your changes couldn’t be confirmed, and the posting couldn’t be loaded again to check them. Trying again is safe.'
     return
   }
-  if (edit.value) edit.value = rebase(sent, edit.value, posting)
+  if (edit.value) edit.value = rebase(sent, edit.value, posting, ownPhotos)
+  deleteSuperseded(ownPhotos, posting.photoPaths)
   if (outcome.status === 'unconfirmed' && !hasUnsaved.value) {
+    finishPhotos(ownPhotos, posting.photoPaths)
     finish()
     return
   }
+  const keepsGroupPhoto = sent.groupPhoto && !groupPhotoReplaceable.value
   notice.value =
     outcome.status === 'outdated'
-      ? 'Nothing was saved, because an item was marked as taken meanwhile. It’s shown as it is now, and your other changes are kept. Check them before you save again.'
+      ? `Nothing was saved, because an item was marked as taken meanwhile. It’s shown as it is now${keepsGroupPhoto ? ', the group photo can no longer be replaced,' : ','} and your other changes are kept. Check them before you save again.`
       : 'Your changes couldn’t be confirmed, and the posting doesn’t show them yet. They’re kept here, so you can save again.'
   focusPageHeading(heading.value)
 }
@@ -193,6 +241,7 @@ watch(currentUser, (user) => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
+  leavePhotos()
   request?.abort()
   request = undefined
 })
@@ -243,14 +292,19 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else-if="state.status === 'loaded' && edit">
+        <StepNavigation :step="step" :open-from="FIRST_STEP" :locked="saving" @open="openStep">
+          <ExitEditing />
+        </StepNavigation>
         <p :class="['edit-notice', { notice }]" role="status">{{ notice }}</p>
 
         <div :key="step" class="appear">
           <EditItemsStep
             v-if="step === 'edit'"
             v-model:items="edit.items"
+            v-model:new-group-photo="edit.newGroupPhoto"
             :approach="approach"
             :group-photo="state.posting.groupPhotoUrl"
+            :group-photo-replaceable="groupPhotoReplaceable"
             @next="step = 'location'"
           />
           <PickupLocationPicker
@@ -260,28 +314,23 @@ onBeforeUnmount(() => {
             v-model:filled-address="edit.filledPickupAddress"
             v-model:show-identity="edit.showIdentity"
             @review="step = 'review'"
-            @back="openStep('edit')"
-          >
-            <template #exit><ExitEditing /></template>
-          </PickupLocationPicker>
+          />
           <PostingReview
             v-else-if="edit.pickupLocation"
             :approach="approach"
-            :items="edit.items"
-            :group-photo="state.posting.groupPhotoUrl"
+            :items="reviewItems"
+            :group-photo="edit.newGroupPhoto ?? state.posting.groupPhotoUrl"
             :pickup-location="edit.pickupLocation"
             :pickup-address="edit.pickupAddress"
             :show-identity="edit.showIdentity"
-            photos-readonly
+            :photos-readonly="!groupPhotoReplaceable"
             :busy="saving"
             :locked="saving"
             submit-verb="save"
             @edit="step = 'edit'"
             @edit-location="step = 'location'"
-            @back="openStep('location')"
             @submit="save"
           >
-            <template #exit><ExitEditing /></template>
             <template #action="{ submit, nameReady }">
               <button
                 class="button button-primary"
@@ -295,6 +344,11 @@ onBeforeUnmount(() => {
             </template>
 
             <p v-if="!hasUnsaved" class="hint">You haven’t changed anything yet.</p>
+            <p v-if="replacesPhotos && !saving" class="hint">
+              Anyone can see the photos you publish. Your new photos replace the current ones when
+              you save. Embedded details, such as where a photo was taken, are removed first.
+            </p>
+            <p class="save-progress" role="status">{{ saving ? progress : '' }}</p>
             <p v-if="saveError" class="field-error" role="alert">{{ saveError }}</p>
           </PostingReview>
         </div>
@@ -306,6 +360,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .edit-notice {
   margin-bottom: 1rem;
+}
+
+.save-progress {
+  margin: 0;
+  font-weight: 600;
 }
 
 .edit-notice:empty {

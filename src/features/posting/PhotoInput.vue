@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
-import { CameraIcon, ImagePlusIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
+import { computed, ref, useId } from 'vue'
+import { CameraIcon, ImagePlusIcon, RefreshCwIcon, Trash2Icon, UndoIcon } from '@lucide/vue'
 import PhotoPreview from './PhotoPreview.vue'
 import { isAcceptedPhoto, PHOTO_MAX_BYTES, PHOTO_TYPES } from './postingDraft'
 
-defineProps<{
+const props = defineProps<{
   photoOf: string
+  storedPhoto?: string
 }>()
 
 const photo = defineModel<File>()
+const shown = computed(() => photo.value ?? props.storedPhoto)
 
 const id = useId()
 const chooseId = `${id}-choose`
@@ -45,12 +47,12 @@ function remove() {
 
 <template>
   <div class="photo-input">
-    <div :class="['frame', { empty: !photo }]">
+    <div :class="['frame', { empty: !shown }]">
       <PhotoPreview
-        v-if="photo"
+        v-if="shown"
         class="preview appear"
-        :photo="photo"
-        :alt="`Preview of the photo of ${photoOf}`"
+        :photo="shown"
+        :alt="photo ? `Preview of the photo of ${photoOf}` : `Your photo of ${photoOf}`"
       />
 
       <div class="photo-actions">
@@ -63,17 +65,17 @@ function remove() {
           @change="pick"
         />
         <label
-          :class="photo ? 'icon-button compact' : 'add-photo'"
+          :class="shown ? 'icon-button compact' : 'add-photo'"
           :for="chooseId"
-          :title="photo ? 'Replace photo' : undefined"
+          :title="shown ? 'Replace photo' : undefined"
         >
           <component
-            :is="photo ? RefreshCwIcon : ImagePlusIcon"
-            :size="photo ? 16 : 26"
+            :is="shown ? RefreshCwIcon : ImagePlusIcon"
+            :size="shown ? 16 : 26"
             aria-hidden="true"
           />
-          <span :class="{ 'visually-hidden': photo }">
-            {{ photo ? 'Replace' : 'Add' }} photo<span class="visually-hidden">
+          <span :class="{ 'visually-hidden': shown }">
+            {{ shown ? 'Replace' : 'Add' }} photo<span class="visually-hidden">
               of {{ photoOf }}</span
             >
           </span>
@@ -89,9 +91,9 @@ function remove() {
             :aria-describedby="error ? errorId : undefined"
             @change="pick"
           />
-          <label :class="photo ? 'icon-button compact' : 'button'" :for="cameraId">
-            <CameraIcon :size="photo ? 16 : 18" aria-hidden="true" />
-            <span :class="{ 'visually-hidden': photo }">
+          <label :class="shown ? 'icon-button compact' : 'button'" :for="cameraId">
+            <CameraIcon :size="shown ? 16 : 18" aria-hidden="true" />
+            <span :class="{ 'visually-hidden': shown }">
               Take photo<span class="visually-hidden"> of {{ photoOf }}</span>
             </span>
           </label>
@@ -99,13 +101,13 @@ function remove() {
 
         <button
           v-if="photo"
-          class="icon-button compact danger"
+          :class="['icon-button compact', { danger: !storedPhoto }]"
           type="button"
-          :aria-label="`Remove photo of ${photoOf}`"
-          title="Remove photo"
+          :aria-label="`${storedPhoto ? 'Keep the current' : 'Remove'} photo of ${photoOf}`"
+          :title="storedPhoto ? 'Keep the current photo' : 'Remove photo'"
           @click="remove"
         >
-          <Trash2Icon :size="16" aria-hidden="true" />
+          <component :is="storedPhoto ? UndoIcon : Trash2Icon" :size="16" aria-hidden="true" />
         </button>
       </div>
     </div>

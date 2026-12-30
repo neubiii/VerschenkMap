@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import * as L from 'leaflet'
-import { ArrowLeftIcon, ArrowRightIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
+import { ArrowRightIcon, CrosshairIcon, LocateFixedIcon } from '@lucide/vue'
 import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, DEVELOPMENT_CENTER, motionOptions } from '@/components/map/mapDefaults'
 import { isZoomAnimating, onNavigation, removeMap } from '@/components/map/mapNavigation'
@@ -15,11 +15,7 @@ const address = defineModel<string>('address', { required: true })
 const filledAddress = defineModel<string>('filledAddress', { required: true })
 const showIdentity = defineModel<boolean>('showIdentity', { required: true })
 
-const emit = defineEmits<{ review: []; back: [] }>()
-
-defineSlots<{
-  exit?: () => unknown
-}>()
+const emit = defineEmits<{ review: [] }>()
 
 const STREET_ZOOM = 17
 const OVERVIEW_ZOOM = 13
@@ -346,11 +342,6 @@ onBeforeUnmount(() => {
     <div class="end">
       <p v-if="reviewError" class="field-error" role="alert">{{ reviewError }}</p>
       <div class="step-actions">
-        <button class="button" type="button" @click="emit('back')">
-          <ArrowLeftIcon :size="18" aria-hidden="true" />
-          Back<span class="visually-hidden"> to items</span>
-        </button>
-        <slot name="exit"></slot>
         <button class="button button-primary" type="button" @click="review">
           Next: review
           <ArrowRightIcon :size="18" aria-hidden="true" />

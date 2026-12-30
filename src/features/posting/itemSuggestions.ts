@@ -14,18 +14,19 @@ type SuggestionOutcome =
 const MESSAGES = {
   signIn: 'Your sign-in has expired. Sign in again to get suggestions.',
   tooLarge:
-    'This photo is too large for suggestions. Choose one up to 4 MB, or add the items yourself.',
+    'This photo is too large for suggestions. Choose one up to 4 MB, or enter the details yourself.',
   unreadable:
-    'This photo couldn’t be analysed. Try another JPEG, PNG or WebP photo, or add the items yourself.',
+    'This photo couldn’t be analysed. Try another JPEG, PNG or WebP photo, or enter the details yourself.',
   accountLimit:
-    'You’ve used your 10 suggestions for today. More are available after midnight UTC; until then, add the items yourself.',
-  quota: 'Suggestions have reached today’s limit. Try again tomorrow, or add the items yourself.',
+    'You’ve used your 10 suggestions for today. More are available after midnight UTC; until then, enter the details yourself.',
+  quota:
+    'Suggestions have reached today’s limit. Try again tomorrow, or enter the details yourself.',
   rateLimited:
-    'Too many suggestion requests right now. Try again later, or add the items yourself.',
-  timeout: 'Suggestions took too long. Try again, or add the items yourself.',
-  malformed: 'The suggestions couldn’t be read. Try again, or add the items yourself.',
+    'Too many suggestion requests right now. Try again later, or enter the details yourself.',
+  timeout: 'Suggestions took too long. Try again, or enter the details yourself.',
+  malformed: 'The suggestions couldn’t be read. Try again, or enter the details yourself.',
   unavailable:
-    'Suggestions aren’t available right now. Try again later, or add the items yourself.',
+    'Suggestions aren’t available right now. Try again later, or enter the details yourself.',
 }
 
 function failed(message: string): SuggestionOutcome {

@@ -487,7 +487,7 @@ textarea.field-input {
   align-items: center;
 }
 
-.step-actions .button-tertiary {
+.step-navigation .button-tertiary {
   --hover-color: var(--color-surface);
   --hover-background: var(--color-black);
 

@@ -23,7 +23,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: []
   editLocation: []
-  back: []
   publish: [newDisplayName?: string]
   retry: []
   stopTrying: []
@@ -60,7 +59,6 @@ function publish(submit: () => void) {
     submit-verb="publish"
     @edit="emit('edit')"
     @edit-location="emit('editLocation')"
-    @back="emit('back')"
     @submit="emit('publish', $event)"
   >
     <template #action="{ submit, nameReady }">

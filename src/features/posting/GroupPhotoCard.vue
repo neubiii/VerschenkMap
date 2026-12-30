@@ -11,7 +11,9 @@ import PhotoInput from './PhotoInput.vue'
 const photo = defineModel<File>()
 
 const props = defineProps<{
-  draftIsEmpty: boolean
+  draftIsEmpty?: boolean
+  storedPhoto?: string
+  existingItems?: ItemSuggestion[]
 }>()
 
 const emit = defineEmits<{
@@ -33,14 +35,19 @@ const added = ref(false)
 let longWait: ReturnType<typeof setTimeout> | undefined
 
 const tooLarge = computed(() => (photo.value?.size ?? 0) > AI_PHOTO_MAX_BYTES)
-const canSuggest = computed(() => !!photo.value && !tooLarge.value && props.draftIsEmpty)
+const editing = computed(() => props.existingItems !== undefined)
+const mayFill = computed(() => editing.value || props.draftIsEmpty)
+const existingTexts = computed(() =>
+  JSON.stringify(props.existingItems?.map(({ title, description }) => [title, description])),
+)
+const canSuggest = computed(() => !!photo.value && !tooLarge.value && mayFill.value)
 
 const hint = computed(() => {
   if (!supabase) {
     return 'Not available: this copy of VerschenkMap isn’t connected to a Supabase project.'
   }
   if (!currentUser.value || added.value) return ''
-  if (!props.draftIsEmpty) return 'Only fills an empty item list. You’ve already added something.'
+  if (!mayFill.value) return 'Only fills an empty item list. You’ve already added something.'
   if (!photo.value) return 'Add a photo first.'
   if (tooLarge.value) return 'Works with photos up to 4 MB. Choose a smaller one.'
   return ''
@@ -67,6 +74,12 @@ watch(
   },
 )
 
+watch(existingTexts, () => {
+  if (!request.value) return
+  abortRequest()
+  status.value = 'Stopped, because you changed an item yourself.'
+})
+
 onUnmounted(abortRequest)
 
 async function returnFocus() {
@@ -82,10 +95,27 @@ function cancel() {
   void returnFocus()
 }
 
+function filledText(count: number) {
+  const found = `${count} ${count === 1 ? 'item' : 'items'} found`
+  const existing = props.existingItems?.length ?? count
+  const check = `Check and edit ${Math.min(count, existing) === 1 ? 'it' : 'them'} before you continue.`
+  if (count > existing) {
+    const filled = existing === 1 ? 'only the first is' : `only the first ${existing} are`
+    return `${found}, but your posting has ${existing}, so ${filled} filled in. ${check}`
+  }
+  if (count < existing) {
+    const rest = existing - count
+    const unchanged = rest === 1 ? 'last one is' : `last ${rest} are`
+    return `${found} and filled in. Your posting has ${existing}, so the ${unchanged} unchanged. ${check}`
+  }
+  return `${found} and filled in. ${check}`
+}
+
 async function suggest() {
   const file = photo.value
   const userId = currentUser.value?.id
   if (request.value || !file || !userId || !canSuggest.value) return
+  const texts = existingTexts.value
   const controller = new AbortController()
   request.value = controller
   error.value = ''
@@ -100,7 +130,12 @@ async function suggest() {
   clearTimeout(longWait)
   request.value = undefined
   // Watchers may not have run yet for a change made just before the answer arrived.
-  if (photo.value !== file || currentUser.value?.id !== userId || !props.draftIsEmpty) {
+  if (
+    photo.value !== file ||
+    currentUser.value?.id !== userId ||
+    !mayFill.value ||
+    existingTexts.value !== texts
+  ) {
     status.value = 'Cancelled.'
     return
   }
@@ -113,12 +148,14 @@ async function suggest() {
   }
   const count = outcome.items.length
   if (!count) {
-    status.value = 'No items were recognised in this photo. Add them yourself.'
+    status.value = editing.value
+      ? 'No items were recognised in this photo. Your texts stay as they are.'
+      : 'No items were recognised in this photo. Add them yourself.'
     void returnFocus()
     return
   }
   added.value = true
-  status.value = `${count} ${count === 1 ? 'item' : 'items'} found and filled in. Check and edit ${count === 1 ? 'it' : 'them'} before you continue.`
+  status.value = filledText(count)
   emit('suggested', outcome.items, file)
 }
 </script>
@@ -127,12 +164,16 @@ async function suggest() {
   <div class="item-card" role="group" aria-label="Group photo">
     <div :inert="!!request">
       <span class="item-tag on-photo" aria-hidden="true">Group photo</span>
-      <PhotoInput v-model="photo" photo-of="all items" />
-      <div class="about">
-        <p class="hint rules">JPEG, PNG or WebP, up to 5 MB</p>
+      <PhotoInput v-model="photo" photo-of="all items" :stored-photo="storedPhoto" />
+      <div v-if="!editing || photo" class="about">
+        <p v-if="!editing" class="hint rules">JPEG, PNG or WebP, up to 5 MB</p>
         <div class="ai">
           <p class="pitch">
-            Let AI identify the items in your photo and fill in the posting form for you.
+            {{
+              editing
+                ? 'Let AI identify the items in your new photo and replace your titles and descriptions in order.'
+                : 'Let AI identify the items in your photo and fill in the posting form for you.'
+            }}
           </p>
           <details class="privacy">
             <summary class="icon-button compact" title="How AI uses your photo">
@@ -158,7 +199,7 @@ async function suggest() {
       </button>
     </div>
 
-    <div v-if="supabase && !added" class="action" :inert="!!request">
+    <div v-if="supabase && !added && (!editing || photo)" class="action" :inert="!!request">
       <RouterLink
         v-if="!currentUser"
         class="button button-secondary"

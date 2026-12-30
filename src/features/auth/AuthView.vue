@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { BookmarkIcon, HeartIcon, MailIcon, MapPinIcon } from '@lucide/vue'
+import { BookmarkIcon, HeartIcon, MailIcon, MapPinIcon, SparklesIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { supabase } from '@/supabase'
 import { authErrorMessage, PASSWORD_MIN_LENGTH, signIn, signUp } from './auth'
@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const BENEFITS = [
   { icon: MapPinIcon, text: 'Put your free items on the map' },
+  { icon: SparklesIcon, text: 'Get AI suggestions for your items' },
   { icon: BookmarkIcon, text: 'Save postings for later' },
   { icon: HeartIcon, text: 'Report what you collected and say thanks' },
 ]

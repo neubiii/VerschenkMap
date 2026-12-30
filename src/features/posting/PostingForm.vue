@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ArrowLeftIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from '@lucide/vue'
+import { ArrowRightIcon, PlusIcon, Trash2Icon } from '@lucide/vue'
 import GroupPhotoCard from './GroupPhotoCard.vue'
 import ItemFields from './ItemFields.vue'
 import type { ItemSuggestion } from './itemSuggestions'
@@ -17,7 +17,7 @@ const props = defineProps<{
   approach: PhotoApproach
 }>()
 
-const emit = defineEmits<{ next: []; back: [] }>()
+const emit = defineEmits<{ next: [] }>()
 
 const items = defineModel<DraftItem[]>('items', { required: true })
 const groupPhoto = defineModel<File>('groupPhoto')
@@ -142,10 +142,6 @@ function next() {
     </p>
 
     <div class="step-actions">
-      <button class="button" type="button" @click="emit('back')">
-        <ArrowLeftIcon :size="18" aria-hidden="true" />
-        Back<span class="visually-hidden"> to photos</span>
-      </button>
       <button class="button button-primary" type="submit">
         Next: pickup
         <ArrowRightIcon :size="18" aria-hidden="true" />

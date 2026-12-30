@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { ArrowRightIcon } from '@lucide/vue'
-import ExitEditing from './ExitEditing.vue'
+import GroupPhotoCard from './GroupPhotoCard.vue'
 import ItemFields from './ItemFields.vue'
+import type { ItemSuggestion } from './itemSuggestions'
+import PhotoInput from './PhotoInput.vue'
 import PhotoPreview from './PhotoPreview.vue'
 import { hasTitle, type PhotoApproach } from './postingDraft'
 import type { EditedItem } from './postingEdit'
@@ -10,15 +12,35 @@ import type { EditedItem } from './postingEdit'
 defineProps<{
   approach?: PhotoApproach
   groupPhoto?: string
+  groupPhotoReplaceable: boolean
 }>()
 
 const emit = defineEmits<{ next: [] }>()
 
 const items = defineModel<EditedItem[]>('items', { required: true })
+const newGroupPhoto = defineModel<File>('newGroupPhoto')
 
 const triedNext = ref(false)
 
+const cardId = (item: EditedItem) => `item-${item.id}`
 const titleId = (item: EditedItem) => `item-title-${item.id}`
+
+async function applySuggestions(suggestions: ItemSuggestion[], photo: File) {
+  if (newGroupPhoto.value !== photo) return
+  items.value.forEach((item, index) => {
+    const suggestion = suggestions[index]
+    if (!suggestion) return
+    item.title = suggestion.title
+    item.description = suggestion.description
+  })
+  await nextTick()
+  const [first] = items.value
+  const card = first && document.getElementById(cardId(first))
+  if (!document.activeElement || document.activeElement === document.body) {
+    card?.focus({ preventScroll: true })
+  }
+  card?.scrollIntoView({ block: 'nearest' })
+}
 
 function next() {
   triedNext.value = true
@@ -31,26 +53,44 @@ function next() {
 <template>
   <form class="items-form" novalidate @submit.prevent="next">
     <p class="hint">
-      Change titles and descriptions. Photos can’t be changed, and items can’t be added or removed.
+      Change titles and descriptions, or replace photos. Photos and items can’t be added or removed.
     </p>
 
     <div class="item-grid">
-      <div v-if="groupPhoto" class="item-card" role="group" aria-label="Group photo">
+      <GroupPhotoCard
+        v-if="groupPhoto && groupPhotoReplaceable"
+        v-model="newGroupPhoto"
+        :stored-photo="groupPhoto"
+        :existing-items="items"
+        @suggested="applySuggestions"
+      />
+      <div v-else-if="groupPhoto" class="item-card" role="group" aria-label="Group photo">
         <span class="item-tag on-photo" aria-hidden="true">Group photo</span>
         <PhotoPreview class="photo" :photo="groupPhoto" alt="Your photo of all items" />
+        <p class="hint photo-hint">
+          This photo can’t be replaced, because an item is already taken.
+        </p>
       </div>
       <div
         v-for="(item, index) in items"
         :key="item.id"
+        :id="cardId(item)"
         class="item-card"
         role="group"
+        tabindex="-1"
         :aria-label="`Item ${index + 1}`"
       >
         <span :class="['item-tag', { 'on-photo': approach === 'individual' }]" aria-hidden="true"
           >Item {{ index + 1 }}</span
         >
+        <PhotoInput
+          v-if="item.photo && !item.taken"
+          v-model="item.newPhoto"
+          :photo-of="`item ${index + 1}`"
+          :stored-photo="item.photo"
+        />
         <PhotoPreview
-          v-if="approach === 'individual'"
+          v-else-if="approach === 'individual'"
           class="photo"
           :photo="item.photo"
           :alt="`Your photo of item ${index + 1}`"
@@ -72,7 +112,6 @@ function next() {
     </div>
 
     <div class="step-actions">
-      <ExitEditing />
       <button class="button button-primary" type="submit">
         Next: pickup
         <ArrowRightIcon :size="18" aria-hidden="true" />
@@ -91,6 +130,10 @@ function next() {
   aspect-ratio: 4 / 3;
   object-fit: cover;
   border-radius: var(--radius-tile);
+}
+
+.photo-hint {
+  padding: 0.375rem;
 }
 
 .taken {

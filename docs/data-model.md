@@ -96,7 +96,7 @@ Everything else goes through functions. They are `security definer` with an empt
 |---|---|
 | `nearby_postings(center_lat, center_lng, radius_m)` | Newest 200 postings with listed items (available, no active report), within a radius of up to 5,000 m. The only function guests can call |
 | `create_posting(posting_id, latitude, longitude, pickup_address, show_display_name, group_photo_path, items)` | Creates a posting with 1–10 items and either one group photo or item photos |
-| `update_posting(posting_id, details, changed_items)` | Changes details and texts of available items |
+| `update_posting(posting_id, details, changed_items)` | Changes details, and texts and existing photos of available items. The group photo can be replaced only while no item is taken |
 | `mark_item_taken(item_id)` | Marks an own item as taken, permanently |
 | `report_collection(item_id, send_thanks)` | Reports someone else's listed item, at most 10 new reports in 24 hours |
 | `dismiss_collection_report(report_id)` | Dismisses a report on an own item, which lists the item again unless taken |
@@ -119,6 +119,7 @@ Everything else goes through functions. They are `security definer` with an empt
 
 - **Publishing:** posting, items and photo references are stored together or not at all. A repeated call with the same id returns the existing posting without comparing content.
 - **Photos:** unique references prevent using a photo twice. If a photo is deleted while it is being published, only one of the two succeeds.
+- **Replacing photos:** `update_posting` moves the photo reference in the same transaction as the other changes. Sending a path the posting already uses there again changes nothing. Replacing a group photo locks all items, so none can be marked as taken meanwhile.
 - **Editing:** posting and items are locked first, so an edit and a concurrent "taken" or withdrawal run one after the other. Between two edits, the last write wins without a conflict warning.
 - **Reporting:** a lock per account protects the rate limit, then a lock per item orders reports, "taken" and withdrawal. A retry returns the original report, even after the item was taken or the report dismissed.
 - **AI usage:** checking and counting are one statement, so parallel calls can't exceed the limit.
@@ -132,7 +133,7 @@ One public bucket, `posting-images`: JPEG, PNG or WebP, at most 5 MiB.
 - **Paths:** `<uuid>.<jpg|png|webp>`, without a user id or original file name.
 - **Reading:** anyone with the URL can open a photo. Visitors can't list the bucket.
 - **Writing:** signed-in users can upload; only the uploader can delete, and only unused photos. Nothing can be overwritten.
-- **Leftovers:** failed or abandoned uploads and photos of deleted accounts can remain. A deleted photo may stay in caches for a while.
+- **Leftovers:** failed or abandoned uploads, photos of deleted accounts, and photos replaced in two places at once can remain. A deleted photo may stay in caches for a while.
 
 ## Privacy
 

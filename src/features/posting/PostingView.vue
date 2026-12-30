@@ -11,6 +11,7 @@ import PickupLocationPicker from './PickupLocationPicker.vue'
 import type { PostingStep } from './postingDraft'
 import PostingForm from './PostingForm.vue'
 import PostingSteps from './PostingSteps.vue'
+import StepNavigation from './StepNavigation.vue'
 import { usePostingStore } from './postingStore'
 
 const STEP_HEADINGS: Record<PostingStep, string> = {
@@ -73,6 +74,12 @@ onUnmounted(() => {
     </header>
 
     <div class="page page-wide">
+      <StepNavigation
+        v-if="step !== 'choose' && step !== 'published' && !ownedByOtherAccount"
+        :step="step"
+        :locked="locked"
+        @open="openStep"
+      />
       <section v-if="ownedByOtherAccount" class="panel other-account">
         <p v-if="currentUser" class="other-account-text">
           This draft was started with a different account, so it isn’t used for this one. To
@@ -103,7 +110,6 @@ onUnmounted(() => {
           v-model:group-photo="groupPhoto"
           :approach="approach"
           @next="step = 'location'"
-          @back="openStep('choose')"
         />
         <PickupLocationPicker
           v-else-if="step === 'location'"
@@ -112,7 +118,6 @@ onUnmounted(() => {
           v-model:filled-address="filledPickupAddress"
           v-model:show-identity="showIdentity"
           @review="step = 'review'"
-          @back="openStep('edit')"
         />
         <DraftReview
           v-else-if="step === 'review' && approach && pickupLocation"
@@ -125,7 +130,6 @@ onUnmounted(() => {
           :publish-state="publishState"
           @edit="step = 'edit'"
           @edit-location="step = 'location'"
-          @back="openStep('location')"
           @publish="publish"
           @retry="retryPublish"
           @stop-trying="stopTrying"

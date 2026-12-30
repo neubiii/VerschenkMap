@@ -1,16 +1,15 @@
 import type { LatLngLiteral } from 'leaflet'
-import { StorageApiError, type PostgrestError } from '@supabase/supabase-js'
+import type { PostgrestError } from '@supabase/supabase-js'
 import { createProfile } from '@/features/auth/profile'
 import { useAuthStore } from '@/features/auth/authStore'
 import { accountClient } from '@/supabase'
-import { normalizePhoto } from './normalizePhoto'
-import { PHOTO_BUCKET, PHOTO_MAX_BYTES } from './postingDraft'
-
-const PHOTO_EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-}
+import {
+  isSignedIn,
+  PhotoUploadError,
+  removePhotos,
+  uploadPhotos,
+  type PhotoUploads,
+} from './photoUploads'
 
 const NOT_SIGNED_IN_AS_PUBLISHER =
   'You’re no longer signed in with the account you started publishing with.'
@@ -54,26 +53,30 @@ class PublishError extends Error {}
 
 // Reused only after definite failures. With an unknown outcome the posting may exist, so its
 // photos are neither reused nor deleted.
-let uploads: { userId: string; paths: Map<File, string> } | undefined
-
-function isSignedIn(userId: string) {
-  return useAuthStore().currentUser?.id === userId
-}
-
-// Best effort. The database refuses to delete a photo that a posting uses.
-function removePhotos(userId: string, paths: string[]) {
-  if (!paths.length) return
-  void accountClient(userId)
-    .storage.from(PHOTO_BUCKET)
-    .remove(paths)
-    .catch(() => {})
-}
+let uploads: PhotoUploads | undefined
 
 export function discardUploads() {
   if (!uploads) return
   const { userId, paths } = uploads
   uploads = undefined
   removePhotos(userId, [...paths.values()])
+}
+
+async function uploadDraftPhotos(
+  userId: string,
+  files: File[],
+  onProgress: (message: string) => void,
+) {
+  if (uploads?.userId !== userId) uploads = { userId, paths: new Map() }
+  const { paths } = uploads
+
+  const unused = [...paths].filter(([file]) => !files.includes(file))
+  for (const [file] of unused) paths.delete(file)
+  removePhotos(
+    userId,
+    unused.map(([, path]) => path),
+  )
+  return uploadPhotos(uploads, files, onProgress)
 }
 
 async function saveDisplayName(userId: string, displayName: string) {
@@ -90,74 +93,6 @@ async function saveDisplayName(userId: string, displayName: string) {
       'Your account already has a display name, perhaps added in another tab. Check it, then publish again.',
     )
   }
-}
-
-function uploadErrorMessage(error: unknown, userId: string) {
-  if (!isSignedIn(userId)) return NOT_SIGNED_IN_AS_PUBLISHER
-  if (!(error instanceof StorageApiError)) {
-    return 'A photo couldn’t be uploaded because the server couldn’t be reached. Check your connection.'
-  }
-  if (error.status === 401 || error.status === 403) {
-    return 'The server didn’t accept your sign-in for uploading a photo. Sign in again.'
-  }
-  if (error.status === 413) return 'A photo is larger than the 5 MB limit.'
-  return 'The server didn’t accept one of the photos.'
-}
-
-async function preparePhoto(file: File) {
-  try {
-    return await normalizePhoto(file, PHOTO_MAX_BYTES)
-  } catch {
-    throw new PublishError(
-      `The photo “${file.name}” couldn’t be prepared for uploading. Replace or remove it, then publish again.`,
-    )
-  }
-}
-
-async function uploadPhotos(userId: string, files: File[], onProgress: (message: string) => void) {
-  if (uploads?.userId !== userId) uploads = { userId, paths: new Map() }
-  const { paths } = uploads
-
-  const unused = [...paths].filter(([file]) => !files.includes(file))
-  for (const [file] of unused) paths.delete(file)
-  removePhotos(
-    userId,
-    unused.map(([, path]) => path),
-  )
-
-  // One at a time, since a decoded photo takes far more memory than its file.
-  const missing = files.filter((file) => !paths.has(file))
-  const pending: { file: File; photo: Blob; path: string }[] = []
-  for (const file of missing) {
-    onProgress(`Preparing photos: ${pending.length} of ${missing.length} done…`)
-    const photo = await preparePhoto(file)
-    if (!isSignedIn(userId)) throw new PublishError(NOT_SIGNED_IN_AS_PUBLISHER)
-    pending.push({ file, photo, path: `${crypto.randomUUID()}.${PHOTO_EXTENSIONS[photo.type]}` })
-  }
-  let uploaded = 0
-  const report = () => onProgress(`Uploading photos: ${uploaded} of ${pending.length} done…`)
-  if (pending.length) report()
-
-  const storage = accountClient(userId).storage.from(PHOTO_BUCKET)
-  const results = await Promise.allSettled(
-    pending.map(async ({ file, photo, path }) => {
-      const { error } = await storage.upload(path, photo, {
-        contentType: photo.type,
-        upsert: false,
-      })
-      if (error) {
-        // The file may have been stored although the answer was lost.
-        removePhotos(userId, [path])
-        throw error
-      }
-      paths.set(file, path)
-      uploaded += 1
-      report()
-    }),
-  )
-  const failure = results.find((result) => result.status === 'rejected')
-  if (failure) throw new PublishError(uploadErrorMessage(failure.reason, userId))
-  return paths
 }
 
 // PGRST001 and classes 08 and 57P: the connection broke, possibly while committing.
@@ -249,7 +184,7 @@ export async function publishPosting(
     const files = [input.groupPhoto, ...input.items.map((item) => item.photo)].filter(
       (file) => file !== undefined,
     )
-    const paths = await uploadPhotos(userId, files, onProgress)
+    const paths = await uploadDraftPhotos(userId, files, onProgress)
     if (!isSignedIn(userId)) throw new PublishError(NOT_SIGNED_IN_AS_PUBLISHER)
     args = {
       posting_id: crypto.randomUUID(),
@@ -267,8 +202,9 @@ export async function publishPosting(
   } catch (error) {
     return {
       status: 'failed',
-      message:
-        error instanceof PublishError
+      message: !isSignedIn(userId)
+        ? NOT_SIGNED_IN_AS_PUBLISHER
+        : error instanceof PublishError || error instanceof PhotoUploadError
           ? error.message
           : 'Something unexpected went wrong before your posting was sent, so it wasn’t published.',
     }

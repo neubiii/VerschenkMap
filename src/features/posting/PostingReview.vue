@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { LatLngLiteral } from 'leaflet'
-import { ArrowLeftIcon, PencilIcon } from '@lucide/vue'
+import { PencilIcon } from '@lucide/vue'
 import { DISPLAY_NAME_MAX_LENGTH, fetchDisplayName } from '@/features/auth/profile'
 import { useAuthStore } from '@/features/auth/authStore'
 import { itemCountText } from '@/features/discovery/postingText'
@@ -26,12 +26,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: []
   editLocation: []
-  back: []
   submit: [newDisplayName?: string]
 }>()
 
 defineSlots<{
-  exit?: () => unknown
   action: (props: { submit: () => void; nameReady: boolean }) => unknown
   default?: () => unknown
 }>()
@@ -293,16 +291,6 @@ function submit() {
 
     <div class="end">
       <div class="step-actions">
-        <button
-          class="button"
-          type="button"
-          :aria-disabled="locked"
-          @click="locked || emit('back')"
-        >
-          <ArrowLeftIcon :size="18" aria-hidden="true" />
-          Back<span class="visually-hidden"> to pickup</span>
-        </button>
-        <slot name="exit"></slot>
         <slot name="action" :submit="submit" :name-ready="nameReady"></slot>
       </div>
 
