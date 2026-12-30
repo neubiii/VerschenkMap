@@ -114,17 +114,22 @@ Target: Vercel with a hosted Supabase project.
 |---|---|
 | Migrations | Apply all of `supabase/migrations/` in order. A file in the repository doesn't prove that it was applied; check with `npx supabase migration list --remote` |
 | Storage | `npx supabase seed buckets --remote=<project-ref>`; migrations add only the access policies |
-| Auth | Set the Site URL and redirect URLs. Public sign-up with email confirmation needs custom SMTP: the [default service](https://supabase.com/docs/guides/auth/auth-smtp) delivers only to the project's team, 2 emails per hour |
+| Auth | Set the Site URL to the deployed address and add it to the redirect URLs; previews match [`https://*-<account-slug>.vercel.app/**`](https://supabase.com/docs/guides/auth/redirect-urls). Public sign-up with email confirmation needs custom SMTP: the [default service](https://supabase.com/docs/guides/auth/auth-smtp) delivers only to the project's team, 2 emails per hour |
 | Supabase config | Don't push `supabase/config.jsonc` unchanged; its Auth section holds local defaults |
 | Routing | `vercel.json` [rewrites](https://vercel.com/docs/frameworks/frontend/vite) page paths to `index.html`. `/api/` and `/assets/` are excluded, so an unknown endpoint or outdated file returns 404 instead of the page. Not yet confirmed on a deployment |
 | Environment | The `VITE_` variables at build time; the two Supabase values and the Cloudflare credentials also at run time |
+| Node.js | `engines` also allows Vercel's default, 26. Build and endpoint were checked on 24 and 26 |
 | Geoapify | Restrict the key to the demo's origin |
 | Cloudflare | Above the [free daily allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/), analyses fail on the free plan and are billed on a paid plan |
 
-Open before a public demo:
+What is still open depends on who can sign up:
 
-- Tile provider: OpenStreetMap's servers have [no availability guarantee](https://operations.osmfoundation.org/policies/tiles/) and may block heavy use
-- Behaviour without a location, instead of the Mannheim default
-- Password reset, account deletion, moderation, and limits on postings and uploads
-- [Free Supabase projects pause](https://supabase.com/docs/guides/platform/free-project-pausing) after a week of low activity
-- [Privacy](data-model.md#privacy) of exact locations, addresses and photos
+| Topic | Portfolio demo, accounts created by the owner | Public community service |
+|---|---|---|
+| Sign-up | Turn it off in Supabase; the app then says that new accounts can't be created | Custom SMTP and protection against automated sign-ups |
+| Password reset, account deletion | By the owner in Supabase | Needed in the app |
+| Moderation, limits on postings and uploads | Known accounts only; the owner removes content | Needed |
+| Map tiles | OpenStreetMap, with [no availability guarantee](https://operations.osmfoundation.org/policies/tiles/) | A tile provider |
+| No location | Mannheim, labelled as a development default | Needs a decision |
+| Hosting | [Free projects pause](https://supabase.com/docs/guides/platform/free-project-pausing) after a week of low activity | A plan without pausing, and backups |
+| [Privacy](data-model.md#privacy) | Only made-up places and harmless photos | Privacy notice and legal review; exact locations are public |

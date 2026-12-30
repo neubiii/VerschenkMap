@@ -71,11 +71,15 @@ export const router = createRouter({
 
 // Only chooses the page a visitor sees; Row Level Security protects the data.
 router.beforeEach(async (to) => {
-  if (!to.meta.requiresAuth) return
   const auth = useAuthStore()
+  // An email confirmation link's tokens, which Supabase has read once the session is restored.
+  if (to.hash.includes('access_token=')) {
+    await auth.sessionRestored
+    return { path: to.path, query: to.query, replace: true }
+  }
+  if (!to.meta.requiresAuth) return
   await auth.sessionRestored
   if (auth.currentUser) return
-  // Without the hash, which may hold an email confirmation link's tokens.
   const redirect = router.resolve({ path: to.path, query: to.query }).fullPath
   return { name: 'sign-in', query: { redirect } }
 })

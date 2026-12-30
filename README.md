@@ -73,14 +73,19 @@ The map and the posting draft work without configuration. For everything else, c
 | `npm run format:check` | Prettier check of `src/` |
 | `npm run build` | Type-check and production build |
 
-There is no automated test suite yet. Interface flows were tested in Chromium with mocked backend responses. Systematic tests of signed-in use, database authorization and concurrency against a real Supabase project are still open, as are other browsers and screen readers.
+There is no automated test suite yet. Checked so far:
+
+- **Database:** the SQL checks in `supabase/checks/` pass on a local PostgreSQL 17: 118 for authorization, and 25 concurrency cases with two parallel sessions. Supabase's roles and Storage tables were imitated, and geometry functions simplified.
+- **Interface:** main flows in Playwright's Chromium, Firefox and WebKit on Windows, with mocked backend responses.
+
+Not yet checked: these database rules systematically on a hosted project, a deployment, Safari, real phones and screen readers. Automated accessibility scans were run, but WCAG conformance isn't claimed.
 
 ## Known limitations
 
 - Explore loads at most the newest 200 postings in an area, and search covers only those.
 - There are no real-time updates.
 - Pickup locations, addresses and photos are public. Hiding your name doesn't guarantee anonymity.
-- A public demo has [open prerequisites](docs/architecture.md#deployment).
+- Deploying it has [open prerequisites](docs/architecture.md#deployment), more of them for public sign-up than for a small demo.
 
 ## Documentation
 

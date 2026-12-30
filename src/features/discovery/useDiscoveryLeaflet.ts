@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { addOsmTiles, motionOptions } from '@/components/map/mapDefaults'
 import { isZoomAnimating, onNavigation, removeMap } from '@/components/map/mapNavigation'
 import type { Posting } from './listing'
-import { daysSince, markerLabel } from './postingText'
+import { markerAge, markerLabel } from './postingText'
 
 export type DiscoveryArea = { center: L.LatLngLiteral; radius: number }
 
@@ -156,10 +156,9 @@ export function useDiscoveryLeaflet({
   }
 
   function listingIcon(posting: Posting) {
-    const days = daysSince(posting.createdAt)
     const age = document.createElement('span')
     age.className = 'listing-age'
-    age.textContent = days === 0 ? 'Today' : `${days}d ago`
+    age.textContent = markerAge(posting.createdAt)
     const content = document.createElement('span')
     content.className = 'listing-marker'
     content.append(markerIcon.value?.firstElementChild?.cloneNode(true) ?? '', age)
