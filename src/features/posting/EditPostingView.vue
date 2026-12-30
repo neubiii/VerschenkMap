@@ -20,6 +20,7 @@ import {
   deleteSuperseded,
   discardPhotos,
   finishPhotos,
+  isStored,
   rebase,
   savePosting,
   toEdit,
@@ -99,7 +100,7 @@ async function read(): Promise<EditablePosting | 'missing' | 'failed' | undefine
   request = current
   try {
     const posting = await fetchOwnPosting(userId, props.postingId, current.signal)
-    if (current !== request) return undefined
+    if (current !== request || currentUser.value?.id !== userId) return undefined
     state.value = posting ? { status: 'loaded', userId, posting } : { status: 'missing' }
     return posting ?? 'missing'
   } catch {
@@ -190,19 +191,40 @@ async function save(newDisplayName?: string) {
         : 'Your changes couldn’t be confirmed, and the posting couldn’t be loaded again to check them. Trying again is safe.'
     return
   }
-  if (edit.value) edit.value = rebase(sent, edit.value, posting, ownPhotos)
-  deleteSuperseded(ownPhotos, posting.photoPaths)
-  if (outcome.status === 'unconfirmed' && !hasUnsaved.value) {
+  if (isStored(sent, posting, ownPhotos)) {
     finishPhotos(ownPhotos, posting.photoPaths)
     finish()
     return
   }
-  const keepsGroupPhoto = sent.groupPhoto && !groupPhotoReplaceable.value
-  notice.value =
-    outcome.status === 'outdated'
-      ? `Nothing was saved, because an item was marked as taken meanwhile. It’s shown as it is now${keepsGroupPhoto ? ', the group photo can no longer be replaced,' : ','} and your other changes are kept. Check them before you save again.`
-      : 'Your changes couldn’t be confirmed, and the posting doesn’t show them yet. They’re kept here, so you can save again.'
+  if (edit.value) edit.value = rebase(sent, edit.value, posting, ownPhotos)
+  deleteSuperseded(ownPhotos, posting.photoPaths)
+  notice.value = unsavedNotice(outcome.status, current.posting, posting, !!sent.groupPhoto)
   focusPageHeading(heading.value)
+}
+
+function unsavedNotice(
+  status: 'outdated' | 'unconfirmed',
+  before: EditablePosting,
+  now: EditablePosting,
+  replacedGroupPhoto: boolean,
+) {
+  const takenCount = ({ items }: EditablePosting) =>
+    items.filter((item) => item.status === 'taken').length
+  const taken = takenCount(now) > takenCount(before)
+  if (status === 'unconfirmed' && !taken) {
+    return 'Your changes couldn’t be confirmed, and the posting doesn’t show them yet. They’re kept here, so you can save again.'
+  }
+  const start =
+    status === 'outdated' ? 'Nothing was saved, because' : 'Your changes couldn’t be confirmed, and'
+  const reason = taken ? 'an item was marked as taken' : 'the posting was changed'
+  const photo =
+    replacedGroupPhoto && !groupPhotoReplaceable.value
+      ? ', the group photo can no longer be replaced'
+      : ''
+  const rest = hasUnsaved.value
+    ? `and your ${taken ? 'other ' : ''}changes are kept. Check them before you save again.`
+    : 'and there’s nothing left to save.'
+  return `${start} ${reason} meanwhile. It’s shown as it is now${photo}, ${rest}`
 }
 
 function confirmLeaving() {

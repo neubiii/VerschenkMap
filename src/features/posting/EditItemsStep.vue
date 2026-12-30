@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ArrowRightIcon } from '@lucide/vue'
 import GroupPhotoCard from './GroupPhotoCard.vue'
 import ItemFields from './ItemFields.vue'
@@ -21,20 +21,23 @@ const items = defineModel<EditedItem[]>('items', { required: true })
 const newGroupPhoto = defineModel<File>('newGroupPhoto')
 
 const triedNext = ref(false)
+// A report belongs to the item it was made for, so suggestions leave that item alone.
+const fillableItems = computed(() => items.value.filter((item) => !item.reported))
 
 const cardId = (item: EditedItem) => `item-${item.id}`
 const titleId = (item: EditedItem) => `item-title-${item.id}`
 
 async function applySuggestions(suggestions: ItemSuggestion[], photo: File) {
   if (newGroupPhoto.value !== photo) return
-  items.value.forEach((item, index) => {
+  const filled = fillableItems.value
+  filled.forEach((item, index) => {
     const suggestion = suggestions[index]
     if (!suggestion) return
     item.title = suggestion.title
     item.description = suggestion.description
   })
   await nextTick()
-  const [first] = items.value
+  const [first] = filled
   const card = first && document.getElementById(cardId(first))
   if (!document.activeElement || document.activeElement === document.body) {
     card?.focus({ preventScroll: true })
@@ -61,7 +64,8 @@ function next() {
         v-if="groupPhoto && groupPhotoReplaceable"
         v-model="newGroupPhoto"
         :stored-photo="groupPhoto"
-        :existing-items="items"
+        :existing-items="fillableItems"
+        :reported-count="items.length - fillableItems.length"
         @suggested="applySuggestions"
       />
       <div v-else-if="groupPhoto" class="item-card" role="group" aria-label="Group photo">

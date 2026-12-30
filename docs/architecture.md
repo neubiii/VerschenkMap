@@ -88,7 +88,7 @@ supabase/               # migrations, Storage bucket, CLI configuration
 
 ## AI item recognition
 
-`POST /api/analyze-items` takes one photo as the raw body and the user's access token, and returns `{ "items": [{ "title", "description" }] }`. In the wizard, suggestions only fill an empty item list. In the editor, they are offered for a new group photo, and fill the existing items in order, never adding or removing any. Both go through the normal review.
+`POST /api/analyze-items` takes one photo as the raw body and the user's access token, and returns `{ "items": [{ "title", "description" }] }`. In the wizard, suggestions only fill an empty item list. In the editor, they are offered for a new group photo, and fill the existing items in order, skipping those reported collected, never adding or removing any. Both go through the normal review.
 
 | Check, in order | Failures |
 |---|---|

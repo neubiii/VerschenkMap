@@ -41,9 +41,9 @@ function uploadErrorMessage(error: unknown, userId: string) {
   return 'The server didn’t accept one of the photos.'
 }
 
-async function preparePhoto(file: File) {
+async function preparePhoto(file: File, signal?: AbortSignal) {
   try {
-    return await normalizePhoto(file, PHOTO_MAX_BYTES)
+    return await normalizePhoto(file, PHOTO_MAX_BYTES, signal)
   } catch {
     throw new PhotoUploadError(
       `The photo “${file.name}” couldn’t be prepared for uploading. Choose a different one, then try again.`,
@@ -55,6 +55,7 @@ export async function uploadPhotos(
   uploads: PhotoUploads,
   files: File[],
   onProgress: (message: string) => void,
+  signal?: AbortSignal,
 ) {
   const { userId, paths } = uploads
 
@@ -63,7 +64,7 @@ export async function uploadPhotos(
   const pending: { file: File; photo: Blob; path: string }[] = []
   for (const file of missing) {
     onProgress(`Preparing photos: ${pending.length} of ${missing.length} done…`)
-    const photo = await preparePhoto(file)
+    const photo = await preparePhoto(file, signal)
     if (!isSignedIn(userId)) throw new PhotoUploadError(ACCOUNT_CHANGED)
     pending.push({ file, photo, path: `${crypto.randomUUID()}.${PHOTO_EXTENSIONS[photo.type]}` })
   }

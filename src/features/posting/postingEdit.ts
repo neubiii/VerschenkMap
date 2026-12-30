@@ -12,6 +12,7 @@ export type EditedItem = {
   photo?: string
   newPhoto?: File
   taken: boolean
+  reported: boolean
 }
 
 export type PostingEdit = {
@@ -34,7 +35,8 @@ type PostingChanges = {
   changed_items: { id: string; title: string; description: string | null; photo?: File }[]
 }
 
-export type EditedPhotos = PhotoUploads & { stored: string[]; uncertain: boolean }
+// `uncertain` holds the uploads sent in a save whose outcome is unknown.
+export type EditedPhotos = PhotoUploads & { stored: string[]; uncertain: Set<string> }
 
 export type SaveOutcome =
   | { status: 'saved' | 'unconfirmed' }
@@ -42,7 +44,7 @@ export type SaveOutcome =
   | { status: 'failed'; message: string }
 
 export function toEditedPhotos(userId: string, { photoPaths }: EditablePosting): EditedPhotos {
-  return { userId, paths: new Map(), stored: photoPaths, uncertain: false }
+  return { userId, paths: new Map(), stored: photoPaths, uncertain: new Set() }
 }
 
 export function deleteSuperseded(photos: EditedPhotos, used: string[]) {
@@ -60,7 +62,10 @@ export function finishPhotos(photos: EditedPhotos, used: string[]) {
 }
 
 export function discardPhotos({ userId, paths, uncertain }: EditedPhotos) {
-  if (!uncertain) removePhotos(userId, [...paths.values()])
+  removePhotos(
+    userId,
+    [...paths.values()].filter((path) => !uncertain.has(path)),
+  )
   paths.clear()
 }
 
@@ -76,6 +81,7 @@ export function toEdit(posting: EditablePosting): PostingEdit {
       description: item.description ?? '',
       photo: item.photoUrl,
       taken: item.status === 'taken',
+      reported: !!item.report,
     })),
     pickupLocation: { ...posting.pickupLocation },
     pickupAddress: posting.pickupAddress ?? '',
@@ -111,16 +117,42 @@ export function changesOf(posting: EditablePosting, edit: PostingEdit): PostingC
     : undefined
 }
 
+function isShown(photo: File, url: string | undefined, { paths }: EditedPhotos) {
+  const path = paths.get(photo)
+  return path !== undefined && photoUrl(path) === url
+}
+
+export function isStored(changes: PostingChanges, posting: EditablePosting, photos: EditedPhotos) {
+  const { details, changed_items, groupPhoto } = changes
+  const { pickupLocation, showDisplayName } = posting
+  const address = posting.pickupAddress ?? null
+  return (
+    (details.pickup_address === undefined || details.pickup_address === address) &&
+    (details.show_display_name ?? showDisplayName) === showDisplayName &&
+    (details.latitude ?? pickupLocation.lat) === pickupLocation.lat &&
+    (details.longitude ?? pickupLocation.lng) === pickupLocation.lng &&
+    (!groupPhoto || isShown(groupPhoto, posting.groupPhotoUrl, photos)) &&
+    changed_items.every(({ id, title, description, photo }) => {
+      const stored = posting.items.find((item) => item.id === id)
+      return (
+        stored?.title === title &&
+        (stored.description ?? null) === description &&
+        (!photo || isShown(photo, stored.photoUrl, photos))
+      )
+    })
+  )
+}
+
 export function rebase(
   changes: PostingChanges,
   edit: PostingEdit,
   posting: EditablePosting,
-  { paths }: EditedPhotos,
+  photos: EditedPhotos,
 ): PostingEdit {
   const { details, changed_items, groupPhoto } = changes
   const stored = toEdit(posting)
   const unlessStored = (photo: File | undefined, storedUrl: string | undefined) =>
-    photo && photoUrl(paths.get(photo) ?? null) === storedUrl ? undefined : photo
+    photo && isShown(photo, storedUrl, photos) ? undefined : photo
   return {
     items: stored.items.map((item) => {
       const changed = changed_items.find(({ id }) => id === item.id)
@@ -156,6 +188,16 @@ type SaveRequest = {
   onProgress: (message: string) => void
 }
 
+function newPhotosOf({ groupPhoto, changed_items }: PostingChanges) {
+  return [groupPhoto, ...changed_items.map(({ photo }) => photo)].filter(
+    (file) => file !== undefined,
+  )
+}
+
+function pathOf(posting: EditablePosting, url: string | undefined) {
+  return posting.photoPaths.find((path) => photoUrl(path) === url)
+}
+
 function pathsAfter(posting: EditablePosting, changes: PostingChanges, uploaded: string[]) {
   const replacedUrls = [
     changes.groupPhoto && posting.groupPhotoUrl,
@@ -168,21 +210,28 @@ function pathsAfter(posting: EditablePosting, changes: PostingChanges, uploaded:
 }
 
 export async function savePosting(request: SaveRequest): Promise<SaveOutcome> {
-  const { photos, signal } = request
+  const { changes, photos, signal } = request
   const outcome = await send(request)
-  if (outcome.status === 'unconfirmed') photos.uncertain = true
-  else if (outcome.status !== 'saved' && signal.aborted) discardPhotos(photos)
+  if (outcome.status === 'unconfirmed') {
+    for (const file of newPhotosOf(changes)) {
+      const path = photos.paths.get(file)
+      if (path) photos.uncertain.add(path)
+    }
+  } else if (outcome.status !== 'saved' && signal.aborted) {
+    discardPhotos(photos)
+  }
   return outcome
 }
 
 async function send({
   posting,
-  changes: { details, changed_items, groupPhoto },
+  changes,
   photos,
   newDisplayName,
   signal,
   onProgress,
 }: SaveRequest): Promise<SaveOutcome> {
+  const { details, changed_items, groupPhoto } = changes
   const { userId, paths } = photos
   if (newDisplayName !== undefined) {
     try {
@@ -201,34 +250,39 @@ async function send({
     }
   }
 
-  const files = [groupPhoto, ...changed_items.map(({ photo }) => photo)].filter(
-    (file) => file !== undefined,
-  )
+  const files = newPhotosOf(changes)
   if (files.length) {
     try {
-      await uploadPhotos(photos, files, onProgress)
+      await uploadPhotos(photos, files, onProgress, signal)
     } catch (error) {
+      if (signal.aborted) return { status: 'cancelled' }
       const reason =
         error instanceof PhotoUploadError ? error.message : 'A photo couldn’t be uploaded.'
       return { status: 'failed', message: `${reason} Nothing was saved.` }
     }
-    if (signal.aborted) return { status: 'cancelled' }
     onProgress('Saving your changes…')
   }
+  if (signal.aborted) return { status: 'cancelled' }
 
   try {
     const { data, error } = await accountClient(userId).rpc('update_posting', {
       posting_id: posting.id,
-      details: { ...details, group_photo_path: groupPhoto && paths.get(groupPhoto) },
+      details: {
+        ...details,
+        group_photo_path: groupPhoto && paths.get(groupPhoto),
+        replaced_group_photo_path: groupPhoto && pathOf(posting, posting.groupPhotoUrl),
+      },
       changed_items: changed_items.map(({ photo, ...item }) => ({
         ...item,
         photo_path: photo && paths.get(photo),
+        replaced_photo_path:
+          photo && pathOf(posting, posting.items.find(({ id }) => id === item.id)?.photoUrl),
       })),
     })
     if (!error) {
       if (data !== posting.id) return { status: 'unconfirmed' }
       const uploaded = files.flatMap((file) => paths.get(file) ?? [])
-      finishPhotos(photos, pathsAfter(posting, { details, changed_items, groupPhoto }, uploaded))
+      finishPhotos(photos, pathsAfter(posting, changes, uploaded))
       return { status: 'saved' }
     }
     if (OUTDATED_CODES.includes(error.code)) return { status: 'outdated' }

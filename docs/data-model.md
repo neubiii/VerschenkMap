@@ -2,7 +2,7 @@
 
 PostgreSQL with PostGIS on Supabase. This describes the schema after all files in `supabase/migrations/`; a hosted project may be behind (`npx supabase migration list --remote`).
 
-The guarantees below follow from the SQL. Concurrent behaviour hasn't been tested against a running database.
+`supabase/checks/` holds SQL checks of the permissions and of concurrent calls, for a development project.
 
 ## Schema
 
@@ -110,7 +110,7 @@ Everything else goes through functions. They are `security definer` with an empt
 | `P0002` | Missing, or owned by another account; deliberately the same |
 | `22023`, `22P02`, `23502`, `23514` | Invalid input; `23514` also for reporting an own item |
 | `23503`, `23505` | Photo missing or not the caller's; photo or posting id already used |
-| `55000` | Item already taken or no longer listed |
+| `55000` | Item already taken or no longer listed, or photo replaced meanwhile |
 | `54000` | Rate or usage limit reached |
 
 `20261229130000_retire_separate_posting_updates.sql` removes the direct item updates and `update_posting_details`. Without it, owners can still change the text of taken items through the API.
@@ -119,8 +119,8 @@ Everything else goes through functions. They are `security definer` with an empt
 
 - **Publishing:** posting, items and photo references are stored together or not at all. A repeated call with the same id returns the existing posting without comparing content.
 - **Photos:** unique references prevent using a photo twice. If a photo is deleted while it is being published, only one of the two succeeds.
-- **Replacing photos:** `update_posting` moves the photo reference in the same transaction as the other changes. Sending a path the posting already uses there again changes nothing. Replacing a group photo locks all items, so none can be marked as taken meanwhile.
-- **Editing:** posting and items are locked first, so an edit and a concurrent "taken" or withdrawal run one after the other. Between two edits, the last write wins without a conflict warning.
+- **Replacing photos:** `update_posting` moves the photo reference in the same transaction as the other changes. The app also names the photo it replaces, so a delayed or parallel save can't overwrite a newer photo; it fails with `55000`. Sending a path the posting already uses there again changes nothing. Replacing a group photo locks all items, so none can be marked as taken meanwhile.
+- **Editing:** posting and items are locked first, so an edit and a concurrent "taken" or withdrawal run one after the other. Between two edits of texts, address, pin or name choice, the last write wins without a conflict warning, even if it is an older request that arrived late.
 - **Reporting:** a lock per account protects the rate limit, then a lock per item orders reports, "taken" and withdrawal. A retry returns the original report, even after the item was taken or the report dismissed.
 - **AI usage:** checking and counting are one statement, so parallel calls can't exceed the limit.
 
@@ -133,7 +133,7 @@ One public bucket, `posting-images`: JPEG, PNG or WebP, at most 5 MiB.
 - **Paths:** `<uuid>.<jpg|png|webp>`, without a user id or original file name.
 - **Reading:** anyone with the URL can open a photo. Visitors can't list the bucket.
 - **Writing:** signed-in users can upload; only the uploader can delete, and only unused photos. Nothing can be overwritten.
-- **Leftovers:** failed or abandoned uploads, photos of deleted accounts, and photos replaced in two places at once can remain. A deleted photo may stay in caches for a while.
+- **Leftovers:** uploads of a save with an unknown outcome, uploads whose removal failed, and photos of deleted accounts can remain. A deleted photo may stay in caches for a while.
 
 ## Privacy
 
