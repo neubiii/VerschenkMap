@@ -23,8 +23,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: []
   editLocation: []
-  back: []
-  // With a name only when the account has no profile yet.
   publish: [newDisplayName?: string]
   retry: []
   stopTrying: []
@@ -35,8 +33,11 @@ const { currentUser } = storeToRefs(useAuthStore())
 
 const busy = computed(() => props.publishState.status === 'busy')
 const pending = computed(() => props.publishState.status === 'pending')
-// A pending attempt is retried with the draft as it was sent, so edits would be lost.
 const locked = computed(() => busy.value || pending.value)
+
+const hasPhotos = computed(() =>
+  props.approach === 'group' ? !!props.groupPhoto : props.items.some((item) => item.photo),
+)
 
 function publish(submit: () => void) {
   if (busy.value) return
@@ -58,7 +59,6 @@ function publish(submit: () => void) {
     submit-verb="publish"
     @edit="emit('edit')"
     @edit-location="emit('editLocation')"
-    @back="emit('back')"
     @submit="emit('publish', $event)"
   >
     <template #action="{ submit, nameReady }">
@@ -73,8 +73,6 @@ function publish(submit: () => void) {
         <LogInIcon :size="18" aria-hidden="true" />
         Sign in to publish
       </RouterLink>
-      <!-- One button for publishing and trying again, so it keeps focus when its action changes.
-      aria-disabled rather than disabled, for the same reason while a request runs. -->
       <button
         v-else
         class="button button-primary"
@@ -89,6 +87,11 @@ function publish(submit: () => void) {
 
     <p v-if="supabase && !currentUser" class="hint">
       Publishing needs an account. Your draft and photos stay here while you sign in or create one.
+    </p>
+    <p v-if="supabase && hasPhotos && !locked" class="hint">
+      Anyone can see the photos you publish. They’re uploaded just before your posting is confirmed,
+      so they can stay online even if publishing fails. Embedded details, such as where a photo was
+      taken, are removed first.
     </p>
     <p class="publish-status" role="status">
       {{ publishState.status === 'busy' ? publishState.progress : '' }}

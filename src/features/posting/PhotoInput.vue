@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
-import { CameraIcon, ImagePlusIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
+import { computed, ref, useId } from 'vue'
+import { CameraIcon, ImagePlusIcon, RefreshCwIcon, Trash2Icon, UndoIcon } from '@lucide/vue'
 import PhotoPreview from './PhotoPreview.vue'
 import { isAcceptedPhoto, PHOTO_MAX_BYTES, PHOTO_TYPES } from './postingDraft'
 
-defineProps<{
-  // Completes the controls' accessible names, e.g. "Add photo of item 2".
+const props = defineProps<{
   photoOf: string
+  storedPhoto?: string
 }>()
 
 const photo = defineModel<File>()
+const shown = computed(() => photo.value ?? props.storedPhoto)
 
 const id = useId()
 const chooseId = `${id}-choose`
@@ -23,7 +24,7 @@ function pick(event: Event) {
   if (!(input instanceof HTMLInputElement)) return
   const file = input.files?.[0]
   if (!file) return
-  // Cleared so that choosing the same file again, for example after removing it, fires `change`.
+  // Cleared, so choosing the same file again fires `change`.
   input.value = ''
   if (!isAcceptedPhoto(file)) {
     error.value = 'This file type isn’t supported. Choose a JPEG, PNG or WebP photo.'
@@ -37,7 +38,6 @@ function pick(event: Event) {
   photo.value = file
 }
 
-// The remove button disappears, so focus moves to the input that adds a photo again.
 function remove() {
   photo.value = undefined
   error.value = ''
@@ -47,17 +47,15 @@ function remove() {
 
 <template>
   <div class="photo-input">
-    <div :class="['frame', { empty: !photo }]">
+    <div :class="['frame', { empty: !shown }]">
       <PhotoPreview
-        v-if="photo"
+        v-if="shown"
         class="preview appear"
-        :photo="photo"
-        :alt="`Preview of the photo of ${photoOf}`"
+        :photo="shown"
+        :alt="photo ? `Preview of the photo of ${photoOf}` : `Your photo of ${photoOf}`"
       />
 
       <div class="photo-actions">
-        <!-- The inputs are visually hidden but still focusable; their labels are the visible
-          controls. -->
         <input
           :id="chooseId"
           class="visually-hidden"
@@ -67,24 +65,22 @@ function remove() {
           @change="pick"
         />
         <label
-          :class="photo ? 'icon-button compact' : 'add-photo'"
+          :class="shown ? 'icon-button compact' : 'add-photo'"
           :for="chooseId"
-          :title="photo ? 'Replace photo' : undefined"
+          :title="shown ? 'Replace photo' : undefined"
         >
           <component
-            :is="photo ? RefreshCwIcon : ImagePlusIcon"
-            :size="photo ? 16 : 26"
+            :is="shown ? RefreshCwIcon : ImagePlusIcon"
+            :size="shown ? 16 : 26"
             aria-hidden="true"
           />
-          <span :class="{ 'visually-hidden': photo }">
-            {{ photo ? 'Replace' : 'Add' }} photo<span class="visually-hidden">
+          <span :class="{ 'visually-hidden': shown }">
+            {{ shown ? 'Replace' : 'Add' }} photo<span class="visually-hidden">
               of {{ photoOf }}</span
             >
           </span>
         </label>
 
-        <!-- `capture` opens the rear camera directly. Desktop browsers ignore it, so the button is
-          shown only on touch screens, where it isn't a duplicate of the file picker. -->
         <span class="camera-action">
           <input
             :id="cameraId"
@@ -95,9 +91,9 @@ function remove() {
             :aria-describedby="error ? errorId : undefined"
             @change="pick"
           />
-          <label :class="photo ? 'icon-button compact' : 'button'" :for="cameraId">
-            <CameraIcon :size="photo ? 16 : 18" aria-hidden="true" />
-            <span :class="{ 'visually-hidden': photo }">
+          <label :class="shown ? 'icon-button compact' : 'button'" :for="cameraId">
+            <CameraIcon :size="shown ? 16 : 18" aria-hidden="true" />
+            <span :class="{ 'visually-hidden': shown }">
               Take photo<span class="visually-hidden"> of {{ photoOf }}</span>
             </span>
           </label>
@@ -105,13 +101,13 @@ function remove() {
 
         <button
           v-if="photo"
-          class="icon-button compact danger"
+          :class="['icon-button compact', { danger: !storedPhoto }]"
           type="button"
-          :aria-label="`Remove photo of ${photoOf}`"
-          title="Remove photo"
+          :aria-label="`${storedPhoto ? 'Keep the current' : 'Remove'} photo of ${photoOf}`"
+          :title="storedPhoto ? 'Keep the current photo' : 'Remove photo'"
           @click="remove"
         >
-          <Trash2Icon :size="16" aria-hidden="true" />
+          <component :is="storedPhoto ? UndoIcon : Trash2Icon" :size="16" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -121,7 +117,6 @@ function remove() {
 </template>
 
 <style scoped>
-/* The same size with and without a photo, so adding one moves nothing. */
 .frame {
   position: relative;
   display: grid;
@@ -189,7 +184,6 @@ function remove() {
   }
 }
 
-/* The inputs are hidden, so their focus ring is drawn on the label that acts as their button. */
 input:focus-visible + label {
   outline: var(--focus-ring);
   outline-offset: 2px;
@@ -208,7 +202,6 @@ input:focus-visible + .add-photo {
     display: contents;
   }
 
-  /* Above the label that fills the frame, whose content makes room for it. */
   .frame.empty .camera-action .button {
     z-index: 1;
   }

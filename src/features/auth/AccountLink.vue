@@ -11,7 +11,6 @@ const { currentUser } = storeToRefs(auth)
 const sessionKnown = ref(false)
 void auth.sessionRestored.then(() => (sessionKnown.value = true))
 
-// Empty while the name loads, so the email isn't shown and then replaced.
 const accountName = ref('')
 
 watch(

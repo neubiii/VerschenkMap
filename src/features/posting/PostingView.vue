@@ -8,9 +8,11 @@ import { useAuthStore } from '@/features/auth/authStore'
 import DraftReview from './DraftReview.vue'
 import PhotoApproachChoice from './PhotoApproachChoice.vue'
 import PickupLocationPicker from './PickupLocationPicker.vue'
+import type { PostingStep } from './postingDraft'
 import PostingForm from './PostingForm.vue'
 import PostingSteps from './PostingSteps.vue'
-import { usePostingStore, type PostingStep } from './postingStore'
+import StepNavigation from './StepNavigation.vue'
+import { usePostingStore } from './postingStore'
 
 const STEP_HEADINGS: Record<PostingStep, string> = {
   choose: 'Post free items',
@@ -40,21 +42,16 @@ const { openStep, publish, retryPublish, stopTrying, discardDraft } = posting
 
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 
-// A guest's draft stays usable while signed out and needs a sign-in to publish. An account's draft
-// is hidden from everyone else, signed in or not.
 const ownedByOtherAccount = computed(
   () => !!draftOwner.value && currentUser.value?.id !== draftOwner.value,
 )
 
-// The focused button disappears with its step, so focus moves to the new heading.
 watch(step, () => focusPageHeading(heading.value), { flush: 'post' })
 
-// An error from an earlier attempt may no longer apply once the draft is edited.
 watch(step, () => {
   if (publishState.value.status === 'failed') publishState.value = { status: 'idle' }
 })
 
-// The success message is shown once; coming back starts a new posting.
 onUnmounted(() => {
   if (step.value === 'published') step.value = 'choose'
 })
@@ -77,6 +74,12 @@ onUnmounted(() => {
     </header>
 
     <div class="page page-wide">
+      <StepNavigation
+        v-if="step !== 'choose' && step !== 'published' && !ownedByOtherAccount"
+        :step="step"
+        :locked="locked"
+        @open="openStep"
+      />
       <section v-if="ownedByOtherAccount" class="panel other-account">
         <p v-if="currentUser" class="other-account-text">
           This draft was started with a different account, so it isn’t used for this one. To
@@ -107,7 +110,6 @@ onUnmounted(() => {
           v-model:group-photo="groupPhoto"
           :approach="approach"
           @next="step = 'location'"
-          @back="openStep('choose')"
         />
         <PickupLocationPicker
           v-else-if="step === 'location'"
@@ -116,7 +118,6 @@ onUnmounted(() => {
           v-model:filled-address="filledPickupAddress"
           v-model:show-identity="showIdentity"
           @review="step = 'review'"
-          @back="openStep('edit')"
         />
         <DraftReview
           v-else-if="step === 'review' && approach && pickupLocation"
@@ -129,7 +130,6 @@ onUnmounted(() => {
           :publish-state="publishState"
           @edit="step = 'edit'"
           @edit-location="step = 'location'"
-          @back="openStep('location')"
           @publish="publish"
           @retry="retryPublish"
           @stop-trying="stopTrying"

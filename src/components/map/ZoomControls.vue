@@ -14,13 +14,13 @@ const emit = defineEmits<{
 
 <template>
   <div class="zoom" role="group" aria-label="Map zoom">
-    <!-- aria-disabled rather than disabled, so a button keeps focus when it reaches the limit. -->
+    <!-- aria-disabled rather than disabled, so a button keeps focus at the limit. -->
     <button
       class="icon-button zoom-button"
       type="button"
       aria-label="Zoom out"
       :aria-disabled="!canZoomOut"
-      @click="emit('zoomOut')"
+      @click="canZoomOut && emit('zoomOut')"
     >
       <MinusIcon :size="18" aria-hidden="true" />
     </button>
@@ -29,7 +29,7 @@ const emit = defineEmits<{
       type="button"
       aria-label="Zoom in"
       :aria-disabled="!canZoomIn"
-      @click="emit('zoomIn')"
+      @click="canZoomIn && emit('zoomIn')"
     >
       <PlusIcon :size="18" aria-hidden="true" />
     </button>

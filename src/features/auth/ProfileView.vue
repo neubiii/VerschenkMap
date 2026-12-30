@@ -24,7 +24,6 @@ const route = useRoute()
 const router = useRouter()
 const { currentUser } = storeToRefs(useAuthStore())
 
-// In the URL, so other pages can link to a tab and reloading keeps it.
 const tab = computed<ProfileTab>({
   get: () => TABS.find(({ id }) => id === route.query.tab)?.id ?? 'information',
   set: (id) => {
@@ -42,9 +41,7 @@ const tabs = computed(() => {
 const postingsState = shallowRef<OwnPostingsState>({ status: 'loading' })
 const ownPostings = computed(() => {
   const state = postingsState.value
-  return state.status === 'loaded' && state.userId === currentUser.value?.id
-    ? state.postings
-    : undefined
+  return state.status === 'loaded' && state.userId === currentUser.value?.id ? state : undefined
 })
 
 const collectedState = shallowRef<CollectedItemsState>({ status: 'loading' })
@@ -55,7 +52,6 @@ const collectedCount = computed(() => {
     : undefined
 })
 
-// Covers signing out here or in another tab, and a session that can no longer be refreshed.
 watch(currentUser, (user) => {
   if (!user) router.replace({ name: 'sign-in', query: { redirect: route.path } })
 })
@@ -65,7 +61,7 @@ watch(currentUser, (user) => {
   <DashboardLayout>
     <header class="page-header">
       <div class="page-heading">
-        <h1 class="page-title">Profile</h1>
+        <h1 class="page-title" tabindex="-1">Profile</h1>
       </div>
       <div v-if="currentUser" class="page-bar">
         <TabList v-model="tab" :tabs="tabs" label="Profile" name="profile" />
@@ -77,12 +73,12 @@ watch(currentUser, (user) => {
         <ProfileOverview
           v-if="tab === 'information'"
           class="appear"
-          :postings="ownPostings"
+          :postings="ownPostings?.postings"
+          :posting-total="ownPostings?.total"
           :postings-failed="postingsState.status === 'failed'"
           :collected-count="collectedCount"
           :collected-failed="collectedState.status === 'failed'"
         />
-        <!-- Stays mounted, so an open question or a change being saved survives switching tabs. -->
         <MyPostings v-show="tab === 'posted'" @state="postingsState = $event" />
         <CollectedItems v-show="tab === 'taken'" @state="collectedState = $event" />
       </div>

@@ -1,23 +1,47 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import AppSidebar from './AppSidebar.vue'
 
 defineSlots<{
   header?: () => unknown
   default: () => unknown
 }>()
+
+const main = useTemplateRef<HTMLElement>('main')
+const headerCover = ref('0px')
+let observer: ResizeObserver | undefined
+
+onMounted(() => {
+  const header = main.value?.querySelector<HTMLElement>(':scope > .page-header')
+  if (!main.value || !header) return
+  let bar: HTMLElement | null = null
+  observer = new ResizeObserver(() => {
+    const current = header.querySelector<HTMLElement>('.page-bar')
+    // Observing the same element again would report it again, endlessly.
+    if (current !== bar) {
+      if (bar) observer?.unobserve(bar)
+      if (current) observer?.observe(current)
+      bar = current
+    }
+    const top = parseFloat(getComputedStyle(header).top)
+    headerCover.value = `${Math.max(header.offsetHeight + top, bar?.offsetHeight ?? 0)}px`
+  })
+  observer.observe(main.value)
+  observer.observe(header)
+})
+
+onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
   <div class="dashboard">
-    <!-- DOM order sets focus order: a view's search header comes before navigation, matching the
-      mobile layout, and the main content comes last so map markers never sit between the user
-      and the controls. -->
+    <!-- DOM order sets focus order, so map markers never sit between the user and the controls. -->
     <div v-if="$slots.header" class="dashboard-header">
       <slot name="header" />
     </div>
     <AppSidebar class="dashboard-sidebar" />
 
-    <main class="dashboard-main">
+    <main ref="main" class="dashboard-main">
       <slot />
     </main>
   </div>
@@ -52,30 +76,10 @@ defineSlots<{
   background: var(--color-canvas);
 }
 
-/* Not a grid, whose row the sticky header couldn't leave. The padding keeps focused and scrolled-to
-  content clear of the header. */
+/* A grid row would trap the sticky header. */
 .dashboard-main:has(> .page-header) {
   display: block;
-  scroll-padding-top: 10rem;
-}
-
-.dashboard-main:has(> .page-header .steps) {
-  scroll-padding-top: 13rem;
-}
-
-.dashboard-main:has(> .page-header .steps + .tabs) {
-  scroll-padding-top: 16rem;
-}
-
-@media (width < 48rem) or (height < 36rem) {
-  .dashboard-main:has(> .page-header),
-  .dashboard-main:has(> .page-header .steps) {
-    scroll-padding-top: 5.5rem;
-  }
-
-  .dashboard-main:has(> .page-header .steps + .tabs) {
-    scroll-padding-top: 8.5rem;
-  }
+  scroll-padding-top: calc(v-bind(headerCover) + 1.5rem);
 }
 
 @media (width < 48rem) {

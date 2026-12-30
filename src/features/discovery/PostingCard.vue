@@ -1,17 +1,16 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { PackageIcon } from '@lucide/vue'
 import type { Posting } from './listing'
 import { itemCountText, itemNames, postingAge } from './postingText'
 
 defineProps<{
   posting: Posting
-  // Where it is: the approximate distance on the map, the pickup address in Saved items.
   place?: string
   photoUrl?: string
 }>()
 
 const emit = defineEmits<{
-  // With the button, for returning focus to it.
   open: [opener: HTMLElement]
 }>()
 
@@ -20,6 +19,8 @@ defineSlots<{
 }>()
 
 const SHOWN_NAMES = 2
+
+const failedPhoto = ref<string>()
 
 function shownNames({ items }: Posting) {
   const names = items.slice(0, SHOWN_NAMES).map(({ title }) => title)
@@ -43,7 +44,16 @@ function open(event: MouseEvent) {
         <h2 class="count">{{ itemCountText(posting) }}</h2>
         <p class="names">{{ shownNames(posting) }}</p>
       </div>
-      <img v-if="photoUrl" class="thumb" :src="photoUrl" alt="" loading="lazy" decoding="async" />
+      <img
+        v-if="photoUrl && photoUrl !== failedPhoto"
+        :key="photoUrl"
+        class="thumb"
+        :src="photoUrl"
+        alt=""
+        loading="lazy"
+        decoding="async"
+        @error="failedPhoto = photoUrl"
+      />
       <span v-else class="thumb thumb-icon">
         <PackageIcon :size="22" aria-hidden="true" />
       </span>
@@ -109,7 +119,6 @@ function open(event: MouseEvent) {
   color: var(--color-muted);
 }
 
-/* Above the button's stretched hit area. */
 .corner {
   position: relative;
   z-index: 1;
@@ -161,7 +170,6 @@ function open(event: MouseEvent) {
   border-radius: var(--radius-control);
 }
 
-/* The posting's marker on the map. */
 .thumb-icon {
   display: grid;
   place-items: center;
@@ -187,7 +195,6 @@ function open(event: MouseEvent) {
   padding-inline: 1rem;
 }
 
-/* The whole card opens the details. Scaling the button would shrink that area to it. */
 .view::after {
   position: absolute;
   inset: 0;

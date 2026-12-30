@@ -2,7 +2,6 @@
 import { DESCRIPTION_MAX_LENGTH, TITLE_MAX_LENGTH } from './postingDraft'
 
 defineProps<{
-  // The title field's id, which the step uses to focus it.
   titleId: string
   titleInvalid: boolean
 }>()
@@ -24,7 +23,7 @@ const description = defineModel<string>('description', { required: true })
       :aria-invalid="titleInvalid"
       :aria-describedby="titleInvalid ? `${titleId}-error` : undefined"
     />
-    <p v-if="titleInvalid" :id="`${titleId}-error`" class="field-error">
+    <p v-if="titleInvalid" :id="`${titleId}-error`" class="field-error" role="alert">
       Enter a title for this item.
     </p>
 

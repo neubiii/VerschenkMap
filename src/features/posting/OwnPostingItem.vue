@@ -1,19 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { HeartIcon, PackageCheckIcon, UndoIcon } from '@lucide/vue'
+import { trackChange } from '@/accountChanges'
 import {
   dismissCollectionReport,
   displayStatus,
   markItemTaken,
   type OwnPostingItem,
 } from './ownPostings'
-import { recheckAfter } from './pendingReports'
+import PhotoPreview from './PhotoPreview.vue'
 
 const props = defineProps<{
-  // The account the item belongs to, which every change is sent as.
   userId: string
   item: OwnPostingItem
-  // Another change to the same posting is being saved.
   locked: boolean
 }>()
 
@@ -47,6 +46,11 @@ const fieldId = (field: string) => `item-${props.item.id}-${field}`
 const status = computed(() => displayStatus(props.item))
 const confirming = computed(() => confirmingTaken.value || confirmingDismissal.value)
 
+watch([status, () => props.item.report?.id], ([current]) => {
+  confirmingDismissal.value = false
+  if (current === 'taken') confirmingTaken.value = false
+})
+
 async function askToMarkTaken() {
   confirmingTaken.value = true
   await nextTick()
@@ -60,13 +64,15 @@ async function keepAvailable() {
   markButton.value?.focus()
 }
 
-// The status is shown as taken only once the database confirms it. A taken item is read-only, so
-// its buttons are gone then and focus moves to its title.
 async function markTaken() {
   if (marking.value || props.locked) return
   marking.value = true
   emit('saving', true)
-  const confirmed = await recheckAfter(props.userId, markItemTaken(props.userId, props.item.id))
+  const confirmed = await trackChange(
+    props.userId,
+    'postings',
+    markItemTaken(props.userId, props.item.id),
+  )
   marking.value = false
   emit('saving', false)
   if (!confirmed) {
@@ -92,14 +98,14 @@ async function keepReport() {
   dismissButton.value?.focus()
 }
 
-// As with marking taken, the item is shown as available again only once the database confirms it.
 async function dismissReport() {
   const report = props.item.report
   if (!report || dismissing.value || props.locked) return
   dismissing.value = true
   emit('saving', true)
-  const confirmed = await recheckAfter(
+  const confirmed = await trackChange(
     props.userId,
+    'postings',
     dismissCollectionReport(props.userId, report.id),
   )
   dismissing.value = false
@@ -117,13 +123,11 @@ async function dismissReport() {
 
 <template>
   <li class="item">
-    <img
+    <PhotoPreview
       v-if="item.photoUrl"
       class="item-photo"
-      :src="item.photoUrl"
+      :photo="item.photoUrl"
       :alt="`Your photo of ${item.title}`"
-      loading="lazy"
-      decoding="async"
     />
 
     <div class="item-body">
@@ -257,11 +261,8 @@ async function dismissReport() {
   width: 5rem;
   height: 5rem;
   object-fit: cover;
-  background: var(--color-subtle);
-  border-radius: var(--radius-control);
 }
 
-/* The actions sit beside the text while both fit, and below it otherwise. */
 .item-body {
   flex: 1;
   min-width: 0;
@@ -283,11 +284,6 @@ async function dismissReport() {
   overflow-wrap: anywhere;
 }
 
-/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
-.item-title:focus {
-  outline: none;
-}
-
 .item-status {
   display: flex;
   gap: 0.5rem;
@@ -297,7 +293,6 @@ async function dismissReport() {
   color: var(--color-muted);
 }
 
-/* Keeps the line breaks the poster typed. */
 .item-description {
   max-width: 40rem;
   margin: 0.375rem 0 0;

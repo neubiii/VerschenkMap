@@ -3,9 +3,8 @@ import type { Posting } from './listing'
 const DAY = 86_400_000
 const ITEM_NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
 
-// Calendar days, so a listing posted late yesterday reads "1d ago" rather than "Today". Rounded
-// because a day spanning a daylight-saving change is not exactly 24 hours.
-export function daysSince(date: Date) {
+// Rounded, since a day with a clock change isn't 24 hours.
+function daysSince(date: Date) {
   const startOfDay = (day: Date) =>
     new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()
   return Math.round((startOfDay(new Date()) - startOfDay(date)) / DAY)
@@ -29,8 +28,15 @@ export function postingTitle(posting: Posting) {
   return posting.items.length === 1 ? posting.items[0].title : itemCountText(posting)
 }
 
+export function markerAge(date: Date) {
+  const days = daysSince(date)
+  return days === 0 ? 'Today' : `${days}d ago`
+}
+
+// Voice control finds a marker by its visible text, so the name has to contain it.
 export function markerLabel(posting: Posting) {
-  const posted = `posted ${postingAge(posting.createdAt)}`
+  const age = markerAge(posting.createdAt)
+  const posted = `posted ${postingAge(posting.createdAt)}${age === 'Today' ? '' : `, ${age}`}`
   if (posting.items.length === 1) return `Free item: ${posting.items[0].title}, ${posted}`
   return `Free items, ${itemCountText(posting)}: ${itemNames(posting)}, ${posted}`
 }

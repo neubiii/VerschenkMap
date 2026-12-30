@@ -1,27 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { MapPinIcon, PencilIcon, Trash2Icon, UserIcon } from '@lucide/vue'
+import { trackChange } from '@/accountChanges'
 import { itemCountText } from '@/features/discovery/postingText'
 import OwnPostingItem from './OwnPostingItem.vue'
+import PhotoPreview from './PhotoPreview.vue'
 import {
   displayStatus,
   withdrawPosting,
   type OwnPosting,
   type OwnPostingItem as Item,
 } from './ownPostings'
-import { recheckAfter } from './pendingReports'
 
 const props = defineProps<{
-  // The account the posting belongs to, which every change is sent as.
   userId: string
   posting: OwnPosting
 }>()
 
 const emit = defineEmits<{
-  // Applied to the newest data of the posting, so a saved change never restores older values.
   updated: [update: (posting: OwnPosting) => OwnPosting]
   withdrawn: [photosRemoved: boolean]
-  // A change whose outcome isn't known; the postings must be read again.
+  saving: [active: boolean]
   unconfirmed: []
 }>()
 
@@ -34,7 +33,6 @@ const savedMessage = ref('')
 
 const confirmingWithdrawal = ref(false)
 const withdrawing = ref(false)
-// One change to this posting at a time: marking taken, dismissing a report or the withdrawal. Other postings have their own cards, so they stay usable.
 const mutating = ref(false)
 
 const elementId = (part: string) => `posting-${props.posting.id}-${part}`
@@ -62,7 +60,6 @@ function updateItem(itemId: string, changes: Partial<Item>) {
   }))
 }
 
-// nearby_postings leaves out a posting once its last available item is taken.
 function showTaken(taken: Item) {
   const last = takenCount.value === props.posting.items.length - 1
   updateItem(taken.id, { status: 'taken' })
@@ -90,12 +87,22 @@ async function keepPosting() {
   withdrawButton.value?.focus()
 }
 
-// The card is removed after either outcome, so `withdrawing` and `mutating` stay set.
+function setSaving(active: boolean) {
+  mutating.value = active
+  emit('saving', active)
+}
+
 async function withdraw() {
   if (mutating.value) return
-  mutating.value = true
+  setSaving(true)
   withdrawing.value = true
-  const result = await recheckAfter(props.userId, withdrawPosting(props.userId, props.posting))
+  const result = await trackChange(
+    props.userId,
+    'postings',
+    withdrawPosting(props.userId, props.posting),
+  )
+  withdrawing.value = false
+  setSaving(false)
   if (result.status === 'withdrawn') emit('withdrawn', result.photosRemoved)
   else emit('unconfirmed')
 }
@@ -116,13 +123,11 @@ async function withdraw() {
         </li>
       </ul>
       <p v-if="allTaken" class="completed-note">This posting no longer appears on the map.</p>
-      <img
+      <PhotoPreview
         v-if="posting.groupPhotoUrl"
         class="posting-photo"
-        :src="posting.groupPhotoUrl"
+        :photo="posting.groupPhotoUrl"
         alt="Your photo of all items"
-        loading="lazy"
-        decoding="async"
       />
     </div>
 
@@ -133,7 +138,7 @@ async function withdraw() {
         :user-id="userId"
         :item="item"
         :locked="mutating"
-        @saving="mutating = $event"
+        @saving="setSaving"
         @taken="showTaken(item)"
         @dismissed="showDismissed(item)"
         @unconfirmed="emit('unconfirmed')"
@@ -157,7 +162,6 @@ async function withdraw() {
         </p>
       </div>
 
-      <!-- The card itself shows the saved values, so this is only for assistive tech. -->
       <p class="visually-hidden" role="status">{{ savedMessage }}</p>
 
       <div
@@ -249,6 +253,10 @@ async function withdraw() {
   letter-spacing: -0.03em;
 }
 
+.count:focus-visible {
+  outline: var(--focus-ring);
+}
+
 .tally {
   display: flex;
   flex-wrap: wrap;
@@ -270,12 +278,10 @@ async function withdraw() {
   font-size: 0.875rem;
 }
 
-/* A fixed shape, so the card has its final size before the photo loads. */
 .posting-photo {
-  display: block;
   width: 100%;
+  max-height: none;
   aspect-ratio: 4 / 3;
-  object-fit: contain;
   background: var(--color-surface);
   border-radius: 0.75rem;
 }
@@ -301,7 +307,6 @@ async function withdraw() {
   gap: 0.5rem;
 }
 
-/* At the bottom of the column, however long the item list beside it is. */
 .posting-actions,
 .withdrawal {
   margin-top: auto;
@@ -326,7 +331,6 @@ async function withdraw() {
   overflow-wrap: anywhere;
 }
 
-/* Aligns the icon with the first line of text. */
 .fact svg {
   flex-shrink: 0;
   margin-top: 0.1875rem;

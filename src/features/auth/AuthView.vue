@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { BookmarkIcon, HeartIcon, MailIcon, MapPinIcon } from '@lucide/vue'
+import { BookmarkIcon, HeartIcon, MailIcon, MapPinIcon, SparklesIcon } from '@lucide/vue'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { supabase } from '@/supabase'
 import { authErrorMessage, PASSWORD_MIN_LENGTH, signIn, signUp } from './auth'
@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const BENEFITS = [
   { icon: MapPinIcon, text: 'Put your free items on the map' },
+  { icon: SparklesIcon, text: 'Get AI suggestions for your items' },
   { icon: BookmarkIcon, text: 'Save postings for later' },
   { icon: HeartIcon, text: 'Report what you collected and say thanks' },
 ]
@@ -24,7 +25,6 @@ const { currentUser } = storeToRefs(useAuthStore())
 
 const email = ref('')
 const password = ref('')
-// Field errors appear only after trying to submit, not while the user is still typing.
 const triedSubmit = ref(false)
 const busy = ref(false)
 const formError = ref('')
@@ -33,9 +33,8 @@ const heading = useTemplateRef<HTMLHeadingElement>('heading')
 
 const isSignUp = computed(() => props.mode === 'sign-up')
 
-// Only paths on this site, so a crafted link such as /sign-in?redirect=https://… can't send someone
-// elsewhere after signing in or from the confirmation email. Parsing it as the browser will catches
-// forms such as "/\host" or "/<tab>/host", which resolve to another site.
+// Only same-site paths, parsed as the browser will: "/\host" or "/<tab>/host" would resolve to
+// another site.
 const returnPath = computed<RouteLocationRaw>(() => {
   const redirect = route.query.redirect
   if (typeof redirect !== 'string' || !redirect.startsWith('/')) return { name: 'profile' }
@@ -52,7 +51,6 @@ const returnPath = computed<RouteLocationRaw>(() => {
 const emailError = computed(() => {
   if (!triedSubmit.value) return ''
   if (!email.value.trim()) return 'Enter your email address.'
-  // A basic shape check only; Supabase decides whether the address is accepted.
   if (!/^[^\s@]+@[^\s@]+$/.test(email.value.trim())) {
     return 'Enter an email address like name@example.com.'
   }
@@ -75,8 +73,6 @@ const passwordDescribedBy = computed(
       .join(' ') || undefined,
 )
 
-// Also covers an existing session being restored after this page opened, and signing in from
-// another tab.
 watch(
   currentUser,
   (user) => {
@@ -85,8 +81,6 @@ watch(
   { immediate: true },
 )
 
-// Both modes share this component, so switching between them keeps the typed email but nothing
-// else.
 watch(
   () => props.mode,
   () => {
@@ -106,8 +100,6 @@ async function submit() {
     return
   }
 
-  // When a session starts, from signing in or from a sign-up without email confirmation, the
-  // currentUser watcher leaves this page.
   busy.value = true
   try {
     const address = email.value.trim()
@@ -165,7 +157,9 @@ async function submit() {
             :aria-invalid="!!emailError"
             :aria-describedby="emailError ? 'auth-email-error' : undefined"
           />
-          <p v-if="emailError" id="auth-email-error" class="field-error">{{ emailError }}</p>
+          <p v-if="emailError" id="auth-email-error" class="field-error" role="alert">
+            {{ emailError }}
+          </p>
 
           <label class="field-label" for="auth-password">Password</label>
           <input
@@ -180,13 +174,12 @@ async function submit() {
           <p v-if="isSignUp" id="auth-password-hint" class="hint">
             At least {{ PASSWORD_MIN_LENGTH }} characters.
           </p>
-          <p v-if="passwordError" id="auth-password-error" class="field-error">
+          <p v-if="passwordError" id="auth-password-error" class="field-error" role="alert">
             {{ passwordError }}
           </p>
 
           <p v-if="formError" class="field-error form-error" role="alert">{{ formError }}</p>
 
-          <!-- aria-disabled rather than disabled, so the button keeps focus while the request runs. -->
           <button class="button button-primary submit" type="submit" :aria-disabled="busy">
             <template v-if="isSignUp">{{ busy ? 'Creating account…' : 'Create account' }}</template>
             <template v-else>{{ busy ? 'Signing in…' : 'Sign in' }}</template>

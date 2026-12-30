@@ -7,25 +7,20 @@ import { ADDRESS_MAX_LENGTH } from './postingDraft'
 const address = defineModel<string>({ required: true })
 
 const props = defineProps<{
-  // Feedback about the pin's address, shown while there's nothing about suggestions.
   status?: string
-  // Where to rank suggestions. A function, because the map moves outside Vue's reactivity.
   near?: () => LatLngLiteral | undefined
 }>()
 
 const emit = defineEmits<{
-  // The donor typed, so the text is now their own.
   edit: []
   choose: [match: AddressMatch]
 }>()
 
 defineSlots<{
-  // Another way to fill the address, right below the field.
   action?: () => unknown
 }>()
 
 const MIN_QUERY_LENGTH = 3
-// Suggestions wait for a pause in typing, so a word costs one request, not one per letter.
 const SUGGEST_DELAY_MS = 300
 
 type Search =
@@ -42,8 +37,6 @@ const activeIndex = ref(-1)
 let timer: ReturnType<typeof setTimeout> | undefined
 let request: AbortController | undefined
 
-// A search belongs to the text it was made for. Once the text changes, by typing or from the
-// map, its results stop showing, so a suggestion for other text can't be chosen.
 const current = computed(() => {
   const state = search.value
   return state.status !== 'idle' && state.query === address.value.trim() ? state : IDLE
@@ -51,7 +44,6 @@ const current = computed(() => {
 
 const suggestions = computed(() => (current.value.status === 'done' ? current.value.matches : []))
 
-// Without geocoding the field is a plain text input.
 const comboboxAttributes = computed<InputHTMLAttributes>(() =>
   isGeocodingAvailable
     ? {
@@ -117,7 +109,6 @@ async function loadSuggestions(query: string) {
   }
 }
 
-// Typing only edits the text: the pin moves only when the donor chooses a suggestion.
 function onInput() {
   emit('edit')
   activeIndex.value = -1
@@ -125,7 +116,6 @@ function onInput() {
   cancelSearch()
   const query = address.value.trim()
   const state = search.value
-  // Only spacing changed, so the suggestions shown still match.
   if (state.status === 'done' && state.query === query) return
   if (query.length >= MIN_QUERY_LENGTH) {
     timer = setTimeout(() => loadSuggestions(query), SUGGEST_DELAY_MS)
@@ -137,9 +127,6 @@ function choose(match: AddressMatch) {
   emit('choose', match)
 }
 
-// Combobox keys as in the ARIA Authoring Practices. Enter only chooses a highlighted suggestion,
-// so an ambiguous address is never picked on the donor's behalf. While suggestions are shown or
-// on their way, it does nothing else either, so it can't submit a surrounding form by accident.
 function onKeydown(event: KeyboardEvent) {
   if (!isGeocodingAvailable) return
   const count = suggestions.value.length
@@ -181,8 +168,7 @@ onBeforeUnmount(cancelSearch)
 <template>
   <label class="field-label" :for="`${id}-input`">Pickup address</label>
   <p :id="`${id}-help`" class="hint">Optional and shown publicly.</p>
-  <!-- autocomplete off: the browser would offer the donor's saved home address, which then
-    becomes public. -->
+  <!-- autocomplete off: the browser would offer the donor's saved home address, which then becomes public. -->
   <div class="floating">
     <input
       :id="`${id}-input`"
@@ -198,8 +184,7 @@ onBeforeUnmount(cancelSearch)
       @keydown="onKeydown"
       @blur="closeSuggestions"
     />
-    <!-- mousedown is prevented on the whole list, gaps included, so pressing it never blurs the
-      field and closes the list before a click or tap can choose. -->
+    <!-- Pressing the list must not blur the field, which would close it before the click. -->
     <ul
       v-if="isGeocodingAvailable"
       v-show="suggestions.length"
@@ -225,8 +210,7 @@ onBeforeUnmount(cancelSearch)
   </div>
   <slot name="action" />
   <p :id="`${id}-status`" class="hint address-status" role="status">{{ statusText }}</p>
-  <!-- Required by Geoapify's free plan and OpenStreetMap's licence. New tab, because leaving
-    the app discards a draft or an open form. -->
+  <!-- Required by Geoapify's free plan and OpenStreetMap's licence. -->
   <p v-if="isGeocodingAvailable" class="hint attribution">
     <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Powered by Geoapify</a>
     · ©
@@ -259,7 +243,6 @@ onBeforeUnmount(cancelSearch)
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.16);
 }
 
-/* The suggestions cover what follows instead of pushing it down. */
 .floating {
   position: relative;
 }
@@ -281,7 +264,6 @@ onBeforeUnmount(cancelSearch)
   background: var(--color-subtle);
 }
 
-/* Not colour alone: the highlighted option also gets an outline. */
 .suggestion[aria-selected='true'] {
   outline: var(--focus-ring);
   outline-offset: -2px;
@@ -293,7 +275,6 @@ onBeforeUnmount(cancelSearch)
 }
 
 .address-status {
-  /* Room for a line, so feedback doesn’t move what follows. */
   min-height: 1lh;
   margin-top: 0.25rem;
 }

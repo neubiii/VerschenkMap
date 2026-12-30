@@ -20,16 +20,13 @@ import { itemCountText, itemNames, postingAge } from './postingText'
 const props = defineProps<{
   posting: Posting
   own: boolean
-  // Approximate, from the map's discovery centre; left out where there is none.
   distance?: string
-  // Left out for guests and on the account's own postings.
   report?: ReportItem
 }>()
 
 const emit = defineEmits<{ close: [] }>()
 
 defineSlots<{
-  // The save, remove or sign-in action, beside "Open in Google Maps".
   actions?: () => unknown
 }>()
 
@@ -39,7 +36,6 @@ const index = ref(0)
 const direction = ref<'previous' | 'next'>()
 const item = computed(() => props.posting.items[index.value] ?? props.posting.items[0])
 
-// Stays on the same item when another one is removed, and moves on to the next when it is the one.
 watch(
   () => props.posting.items,
   (items, before) => {
@@ -66,8 +62,6 @@ const photo = computed(() => {
   }
 })
 
-// Coordinates rather than the address: the pin is authoritative, and the address is the donor's own
-// text.
 function googleMapsUrl({ lat, lng }: LatLngLiteral) {
   const url = new URL('https://www.google.com/maps/search/')
   url.searchParams.set('api', '1')
@@ -75,7 +69,6 @@ function googleMapsUrl({ lat, lng }: LatLngLiteral) {
   return url.href
 }
 
-// Reports by item. 'answered' has a final answer, so the item, if still listed, offers no report.
 const reports = reactive(
   new Map<string, { status: 'sending' | 'unconfirmed' | 'answered'; sendThanks: boolean }>(),
 )
@@ -97,9 +90,7 @@ async function follow(reported: ListingItem, { sendThanks, outcome }: PendingRep
   reports.set(reported.id, { status, sendThanks })
   reportNotice.value = reportMessage(answer, reported, sendThanks)
   await nextTick()
-  // On small screens the notice is above the visible part.
   reportStatus.value?.scrollIntoView({ block: 'nearest' })
-  // The focused button went away with its item or confirmation.
   if (document.activeElement === document.body) reportStatus.value?.focus()
 }
 
@@ -114,7 +105,6 @@ function cancelReport() {
   reportNotice.value = ''
 }
 
-// Reports sent before these details opened and not answered yet.
 for (const listed of props.posting.items) {
   const pending = props.report?.pending(listed)
   if (pending) void follow(listed, pending)
@@ -290,11 +280,6 @@ for (const listed of props.posting.items) {
   margin: 0;
 }
 
-/* Focused only programmatically. */
-.body > [role='status']:focus {
-  outline: none;
-}
-
 .body > .notice {
   margin-bottom: 1.25rem;
 }
@@ -337,8 +322,6 @@ for (const listed of props.posting.items) {
   margin: 0;
 }
 
-/* A fixed shape, so nothing moves when a photo loads or the item changes. Never cropped, since a
-   group photo's items may lie at its edges. */
 .photo img,
 .no-photo {
   display: block;
@@ -372,12 +355,10 @@ for (const listed of props.posting.items) {
   gap: 0.75rem;
 }
 
-/* At the photo's bottom edge while the text above leaves room. */
 .collect {
   margin-top: auto;
 }
 
-/* The caption's height, so the bottom edge is the photo's. */
 .photo:has(figcaption) + .text {
   padding-bottom: calc(0.5rem + 1.5 * 0.8125rem);
 }
@@ -494,7 +475,6 @@ for (const listed of props.posting.items) {
   }
 }
 
-/* Phones in landscape: leaves the height to the scrolling part. */
 @media (height < 30rem) {
   .header {
     padding-block: 0.5rem;
@@ -515,6 +495,17 @@ for (const listed of props.posting.items) {
   .actions {
     padding-top: 0.5rem;
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (width < 30rem) and (height < 24rem) {
+  .details {
+    overflow-y: auto;
+  }
+
+  .body {
+    flex: none;
+    overflow: visible;
   }
 }
 </style>

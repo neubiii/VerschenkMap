@@ -8,10 +8,9 @@ import LogOutButton from './LogOutButton.vue'
 import { fetchDisplayName } from './profile'
 
 const props = defineProps<{
-  // Undefined until they are loaded.
   postings?: OwnPosting[]
+  postingTotal?: number
   postingsFailed: boolean
-  // Undefined until it is loaded.
   collectedCount?: number
   collectedFailed: boolean
 }>()
@@ -111,8 +110,8 @@ const story = computed(() => {
         </div>
         <dl class="counts">
           <div>
-            <dd>{{ postings.length }}</dd>
-            <dt>{{ postings.length === 1 ? 'posting' : 'postings' }}</dt>
+            <dd>{{ postingTotal }}</dd>
+            <dt>{{ postingTotal === 1 ? 'posting' : 'postings' }}</dt>
           </div>
           <div>
             <dd>{{ takenCount }}</dd>
@@ -129,6 +128,9 @@ const story = computed(() => {
               ? 'Your collected items couldn’t be loaded. Try again under Taken items.'
               : 'Collected items are your own reports. Withdrawn postings and dismissed reports aren’t counted.'
           }}
+          <template v-if="postings.length < (postingTotal ?? 0)">
+            Items given away are counted in your newest {{ postings.length }} postings only.
+          </template>
         </p>
         <RouterLink class="button post" :to="{ name: 'post' }">
           <SquarePlusIcon :size="18" aria-hidden="true" />
@@ -190,7 +192,6 @@ const story = computed(() => {
   letter-spacing: -0.02em;
 }
 
-/* From 48rem up it is in the sidebar. */
 .log-out {
   margin-left: -0.625rem;
 }

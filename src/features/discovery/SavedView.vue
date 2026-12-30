@@ -12,6 +12,7 @@ import {
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { BookmarkIcon, BookmarkXIcon, MapIcon, RotateCwIcon } from '@lucide/vue'
+import { answeredChanges, trackChange } from '@/accountChanges'
 import DashboardLayout from '@/components/layout/DashboardLayout.vue'
 import { focusPageHeading } from '@/components/layout/focusPageHeading'
 import { useAuthStore } from '@/features/auth/authStore'
@@ -31,47 +32,38 @@ import {
   fetchSavedPostings,
   removeSavedPosting,
   type SavedPosting,
+  type SavedPostings,
   type SaveOutcome,
 } from './savedPostings'
 import { unseenSaveAccount } from './unseenSave'
 
-// `userId` is the account the entries belong to; removals and reports are sent as that account.
 type SavedState =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'loaded'; userId: string; entries: SavedPosting[] }
+  | ({ status: 'loaded'; userId: string } & SavedPostings)
 
 const route = useRoute()
 const router = useRouter()
 const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const state = shallowRef<SavedState>({ status: 'loading' })
-// Outcomes whose card or dialog is gone: removals, and reports answered after their dialog closed.
 const notice = ref('')
-// Removals in flight, by account and posting.
 const removing = reactive(new Set<string>())
 const removalErrors = reactive(new Map<string, string>())
 const selectedId = ref<string>()
-// The card button that opened the dialog, focused again when it closes if it still exists.
 let opener: HTMLElement | undefined
-// The read in flight, aborted when a newer one starts or this page unmounts.
 let request: AbortController | undefined
-// Items reported, or found no longer listed, since the current read started, which may still
-// return them.
-const unlistedItems = new Set<string>()
-// Removals confirmed since the current read started, by account and posting, which that read may
-// still return.
-const removedPostings = new Set<string>()
+let readAt = 0
 const trackReport = reportTracker()
 
 const statusMessage = computed(() => {
   const current = state.value
-  // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your saved items…' : ''
-  const count = current.entries.length
-  if (count === 0) return 'You haven’t saved any postings yet.'
-  return `${count} saved ${count === 1 ? 'posting' : 'postings'}, newest saved first.`
+  const { entries, total } = current
+  if (total === 0) return 'You haven’t saved any postings yet.'
+  if (entries.length < total) return `The newest ${entries.length} of ${total} saved postings.`
+  return `${total} saved ${total === 1 ? 'posting' : 'postings'}, newest saved first.`
 })
 
 const selectedEntry = computed(() => {
@@ -89,61 +81,66 @@ function isRemoving(userId: string, id: string) {
   return removing.has(accountKey(userId, id))
 }
 
-function listedOnly(entries: SavedPosting[]) {
-  if (!unlistedItems.size) return entries
+function withoutItem(entries: SavedPosting[], itemId: string) {
   return entries.map((entry): SavedPosting => {
     if (entry.status !== 'listed') return entry
-    const posting = withoutItems(entry.posting, unlistedItems)
+    const posting = withoutItems(entry.posting, new Set([itemId]))
     if (posting) return { ...entry, posting }
     return { status: 'unavailable', id: entry.id, savedAt: entry.savedAt }
   })
 }
 
-// Resets to loading first, so one account's saved items are never shown while another's load.
-async function loadSaved() {
+const answered = () => answeredChanges(currentUser.value?.id, 'saved', 'reports', 'postings')
+
+async function readSaved() {
   request?.abort()
   request = undefined
-  state.value = { status: 'loading' }
-  unlistedItems.clear()
-  removedPostings.clear()
-  removalErrors.clear()
   const userId = currentUser.value?.id
   if (!userId) return
 
   const current = new AbortController()
   request = current
+  readAt = answered()
+  let saved: SavedPostings
   try {
-    const entries = await fetchSavedPostings(userId, current.signal)
-    if (current !== request) return
-    request = undefined
-    const kept = entries.filter(({ id }) => !removedPostings.has(accountKey(userId, id)))
-    state.value = { status: 'loaded', userId, entries: listedOnly(kept) }
+    saved = await fetchSavedPostings(userId, current.signal)
   } catch {
-    if (current === request) state.value = { status: 'failed' }
+    if (current === request && state.value.status === 'loading') state.value = { status: 'failed' }
+    return
   }
+  if (current !== request || readAt !== answered()) return
+  request = undefined
+  if (unseenSaveAccount.value === userId) unseenSaveAccount.value = undefined
+  const focused = document.activeElement
+  state.value = { status: 'loaded', userId, ...saved }
+  await nextTick()
+  if (focused && !focused.isConnected) focusPageHeading(heading.value)
 }
 
-// The retry button disappears while loading, so focus moves to the heading.
+function loadSaved() {
+  state.value = { status: 'loading' }
+  removalErrors.clear()
+  void readSaved()
+}
+
 function retry() {
   notice.value = ''
   focusPageHeading(heading.value)
-  void loadSaved()
+  loadSaved()
 }
 
-// A reported item leaves its posting without reading the list again; a posting left without items
-// becomes unavailable, which also closes its dialog.
 function reportItem(userId: string, postingId: string): ReportItem {
   return trackReport(userId, async (item, sendThanks) => {
-    const outcome = await reportCollection(userId, item.id, sendThanks)
-    if (removesItem(outcome)) {
-      unlistedItems.add(item.id)
-      const current = state.value
-      if (current.status === 'loaded') {
-        state.value = { ...current, entries: listedOnly(current.entries) }
-      }
+    const outcome = await trackChange(
+      userId,
+      'reports',
+      reportCollection(userId, item.id, sendThanks),
+    )
+    const current = state.value
+    if (removesItem(outcome) && current.status === 'loaded') {
+      state.value = { ...current, entries: withoutItem(current.entries, item.id) }
     }
     await nextTick()
-    // An open dialog shows the outcome itself, and it is never shown to an account signed in since.
     if (selectedId.value !== postingId && currentUser.value?.id === userId) {
       notice.value = reportMessage(outcome, item, sendThanks)
     }
@@ -163,25 +160,24 @@ function removalError(outcome: SaveOutcome) {
     : 'It couldn’t be removed. Trying again is safe.'
 }
 
-// The card is removed only once the removal is confirmed. Removing is idempotent, so a retry after
-// an unclear answer is safe.
 async function remove(userId: string, entry: SavedPosting) {
   const key = accountKey(userId, entry.id)
   if (removing.has(key)) return
   removing.add(key)
   removalErrors.delete(entry.id)
-  const outcome = await removeSavedPosting(userId, entry.id)
+  const outcome = await trackChange(userId, 'saved', removeSavedPosting(userId, entry.id))
   removing.delete(key)
-  if (outcome.status === 'removed') removedPostings.add(key)
   const current = state.value
   if (current.status !== 'loaded' || current.userId !== userId) return
   if (outcome.status !== 'removed') {
     removalErrors.set(entry.id, removalError(outcome))
     return
   }
-  // Focus on the card would be lost with it; closing the dialog moves focus itself.
   const hadFocus = Boolean(document.activeElement?.closest(`[data-saved="${entry.id}"]`))
-  state.value = { ...current, entries: current.entries.filter(({ id }) => id !== entry.id) }
+  const entries = current.entries.filter(({ id }) => id !== entry.id)
+  // A refresh may already have left it out of both.
+  const total = current.total - (current.entries.length - entries.length)
+  state.value = { ...current, entries, total }
   notice.value =
     entry.status === 'listed'
       ? `Removed “${postingTitle(entry.posting)}” from your Saved items.`
@@ -189,8 +185,6 @@ async function remove(userId: string, entry: SavedPosting) {
   if (hadFocus) focusPageHeading(heading.value)
 }
 
-// The dialog goes away with its entry: closed, removed, no longer listed, or the list reloading.
-// After rendering, when it is known whether the card that opened it still exists.
 watch(
   selectedEntry,
   (entry) => {
@@ -203,29 +197,22 @@ watch(
   { flush: 'post' },
 )
 
-// Also when another account signs in, for example in another tab.
 watch(
   () => currentUser.value?.id,
   (userId) => {
     if (userId && unseenSaveAccount.value === userId) unseenSaveAccount.value = undefined
     notice.value = ''
     selectedId.value = undefined
-    void loadSaved()
+    loadSaved()
   },
   { immediate: true },
 )
 
-// A save from the map confirmed while this page is open, such as one sent just before leaving the
-// map. The cards disappear while loading, so focus on one moves to the heading.
-watch(unseenSaveAccount, (userId) => {
-  if (!userId || userId !== currentUser.value?.id) return
-  unseenSaveAccount.value = undefined
-  const hadFocus = Boolean(document.activeElement?.closest('[data-saved]'))
-  void loadSaved()
-  if (hadFocus) focusPageHeading(heading.value)
+// Not while the dialog is open: an unconfirmed report in it can still be sent again.
+watch([answered, () => !!selectedEntry.value], ([count, open]) => {
+  if (!open && readAt !== count) void readSaved()
 })
 
-// Covers signing out here or in another tab, and a session that can no longer be refreshed.
 watch(currentUser, (user) => {
   if (!user) router.replace({ name: 'sign-in', query: { redirect: route.path } })
 })
@@ -272,7 +259,6 @@ onBeforeUnmount(() => {
       </div>
 
       <ol v-else class="saved-list">
-        <!-- While its dialog is open, the dialog shows the removal error instead. -->
         <SavedPostingCard
           v-for="entry in state.entries"
           :key="entry.id"

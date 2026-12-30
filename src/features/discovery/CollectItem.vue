@@ -5,7 +5,6 @@ import type { ListingItem } from './listing'
 
 const props = defineProps<{
   item: ListingItem
-  // A report sent already: still unanswered, or answered without showing what happened.
   sent?: { status: 'sending' | 'unconfirmed'; sendThanks: boolean }
 }>()
 
@@ -20,7 +19,6 @@ const openButton = useTemplateRef<HTMLButtonElement>('openButton')
 const thanksInput = useTemplateRef<HTMLInputElement>('thanksInput')
 
 const sending = computed(() => props.sent?.status === 'sending')
-// A retry repeats the choice the first attempt sent.
 const sendThanks = computed({
   get: () => props.sent?.sendThanks ?? chosenThanks.value,
   set: (value) => (chosenThanks.value = value),
@@ -95,7 +93,6 @@ function send() {
   overflow-wrap: anywhere;
 }
 
-/* As tall as the buttons, so it is as easy to tap. */
 .thanks {
   display: flex;
   gap: 0.5rem;

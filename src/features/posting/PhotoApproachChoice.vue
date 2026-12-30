@@ -145,7 +145,6 @@ function next() {
   border-radius: var(--radius-control);
 }
 
-/* One frame around all items, instead of a frame each. */
 .group .pictured {
   margin-inline: -0.1875rem;
   border-inline-width: 0;

@@ -3,7 +3,6 @@ import { PHOTO_BUCKET } from '@/features/posting/postingDraft'
 import { supabase } from '@/supabase'
 import type { DiscoveryRadius } from './discoveryRadius'
 
-// A known object. Each one is its own posting_items row, even when posted alongside others.
 export type ListingItem = {
   id: string
   title: string
@@ -16,13 +15,11 @@ export type Posting = {
   position: LatLngLiteral
   pickupAddress?: string
   createdAt: Date
-  // Only when the donor chose to show their name.
   posterName?: string
   groupPhotoUrl?: string
   items: [ListingItem, ...ListingItem[]]
 }
 
-// One row of nearby_postings, which returns only public fields.
 export type NearbyPostingRow = {
   id: string
   latitude: number
@@ -47,7 +44,6 @@ export function toPosting(row: NearbyPostingRow): Posting | undefined {
     photoUrl: photoUrl(item.photo_path),
   }))
   const [first, ...others] = items
-  // nearby_postings leaves out postings without an available item.
   if (!first) return undefined
   return {
     id: row.id,
@@ -60,24 +56,27 @@ export function toPosting(row: NearbyPostingRow): Posting | undefined {
   }
 }
 
-// The posting without the given items, or undefined when none is left.
 export function withoutItems(posting: Posting, removed: Set<string>): Posting | undefined {
   const [first, ...others] = posting.items.filter((item) => !removed.has(item.id))
   return first ? { ...posting, items: [first, ...others] } : undefined
 }
 
-// The database filters by distance from the exact pickup location, newest first, at most 200.
+// nearby_postings' own limit.
+export const NEARBY_LIMIT = 200
+
+export type NearbyPostings = { postings: Posting[]; limited: boolean }
+
 export async function fetchNearbyPostings(
   center: LatLngLiteral,
   radius: DiscoveryRadius,
   signal: AbortSignal,
-): Promise<Posting[]> {
+): Promise<NearbyPostings> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const { data, error } = await supabase
     .rpc('nearby_postings', { center_lat: center.lat, center_lng: center.lng, radius_m: radius })
     .abortSignal(signal)
   if (error) throw error
-  // Without generated database types the client returns `any`; this is the function's result table.
   const rows: NearbyPostingRow[] = data
-  return rows.map(toPosting).filter((posting) => posting !== undefined)
+  const postings = rows.map(toPosting).filter((posting) => posting !== undefined)
+  return { postings, limited: rows.length >= NEARBY_LIMIT }
 }

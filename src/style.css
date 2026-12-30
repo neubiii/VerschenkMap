@@ -42,7 +42,6 @@
   color-scheme: light;
 }
 
-/* The minimum touch target. */
 @media (width < 48rem) or (pointer: coarse) {
   :root {
     --control-size: 2.75rem;
@@ -70,6 +69,11 @@ body {
   outline-offset: 2px;
 }
 
+/* Focus is moved here by code; these aren't controls. */
+:where(h1, h2, h3, h4, p, [role='group'])[tabindex='-1']:focus {
+  outline: none;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -88,7 +92,6 @@ body {
   --hover-background: var(--color-black);
 }
 
-/* Not on touch screens, where a tapped button would keep its hover colour. */
 @media (hover: hover) {
   .button:not([aria-disabled='true']):hover,
   .icon-button:not([aria-disabled='true']):hover {
@@ -147,14 +150,12 @@ body {
   border-color: var(--color-accent);
 }
 
-/* Deletes, removes or withdraws something. */
 .button.danger,
 .icon-button.danger {
   --hover-color: var(--color-surface);
   --hover-background: var(--color-error);
 }
 
-/* A square button holding only an icon, with an aria-label. */
 .icon-button {
   display: grid;
   flex-shrink: 0;
@@ -178,7 +179,6 @@ body {
   cursor: default;
 }
 
-/* Smaller controls on cards and in popups, with the touch target kept at full size. */
 .compact {
   position: relative;
   min-height: 2rem;
@@ -195,7 +195,6 @@ body {
   content: '';
 }
 
-/* A text button for a secondary action beside a field. */
 .button-tertiary {
   --hover-color: var(--color-ink);
   --hover-background: var(--color-accent-light);
@@ -206,7 +205,6 @@ body {
   border-color: transparent;
 }
 
-/* How many things wait for an action, beside a navigation link or tab. */
 .badge {
   display: inline-block;
   min-width: 1.25rem;
@@ -220,8 +218,6 @@ body {
   border-radius: var(--radius-pill);
 }
 
-/* Above a page: its heading, and in a .page-bar its steps or tabs, lined up with a wide page. Stays
-  in view while the page scrolls, above card labels and address suggestions. */
 .page-header {
   position: sticky;
   top: 0;
@@ -253,8 +249,6 @@ body {
   margin: 0;
 }
 
-/* Too little height for all of it: the heading scrolls away and the steps or tabs stay. Without
-  those, only the space above the heading scrolls away. */
 @media (width < 48rem) or (height < 36rem) {
   .page-header {
     top: -2.25rem;
@@ -281,7 +275,6 @@ body {
   }
 }
 
-/* A single-column page beside the navigation, such as Post and Profile. */
 .page {
   width: 100%;
   max-width: 42rem;
@@ -297,17 +290,10 @@ body {
   letter-spacing: -0.01em;
 }
 
-/* A page showing a grid of cards. */
 .page-wide {
   max-width: 76rem;
 }
 
-/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
-.page-title:focus {
-  outline: none;
-}
-
-/* The outcome of an action whose card is gone. */
 .notice {
   margin: 0;
   padding: 0.75rem 1rem;
@@ -317,7 +303,6 @@ body {
   border-radius: var(--radius-control);
 }
 
-/* An empty or failed list, with the next step. */
 .panel.list-message {
   display: grid;
   gap: 1rem;
@@ -358,7 +343,6 @@ body {
   }
 }
 
-/* Eases in content that a choice, an upload or a step change brings in. */
 @media (prefers-reduced-motion: no-preference) {
   .appear {
     animation: appear 220ms cubic-bezier(0.2, 0, 0, 1);
@@ -372,7 +356,6 @@ body {
   }
 }
 
-/* As many columns as fit, but never more than five. */
 .item-grid {
   --gap: 1rem;
 
@@ -405,7 +388,6 @@ body {
   border-radius: var(--radius-pill);
 }
 
-/* On the photo at the top of the card. */
 .item-tag.on-photo {
   position: absolute;
   top: 0.75rem;
@@ -415,7 +397,6 @@ body {
   pointer-events: none;
 }
 
-/* Marks an own item's status: on the map, reported collected or taken. */
 .status-mark {
   flex-shrink: 0;
   width: 0.625rem;
@@ -435,7 +416,6 @@ body {
   border-color: var(--color-black);
 }
 
-/* Card sections, form fields, hints and errors. */
 .panel {
   padding: 1rem 1.25rem 1.25rem;
   background: var(--color-surface);
@@ -500,40 +480,6 @@ textarea.field-input {
   color: var(--color-muted);
 }
 
-/* A radio option with a label and a hint. */
-.choice {
-  display: flex;
-  gap: 0.75rem;
-  align-items: flex-start;
-  margin-top: 0.5rem;
-  padding: 0.625rem 0.75rem;
-  cursor: pointer;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  transition:
-    background-color var(--transition),
-    border-color var(--transition);
-}
-
-.choice:has(input:checked) {
-  background: var(--color-accent-soft);
-  border-color: var(--color-ink);
-}
-
-.choice input {
-  flex-shrink: 0;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin: 0.1875rem 0 0;
-  accent-color: var(--color-ink);
-}
-
-.choice-label {
-  display: block;
-  font-weight: 600;
-}
-
-/* At the end of a posting step: back and exit on the left, the way on on the right. */
 .step-actions {
   display: flex;
   flex-wrap: wrap;
@@ -541,7 +487,7 @@ textarea.field-input {
   align-items: center;
 }
 
-.step-actions .button-tertiary {
+.step-navigation .button-tertiary {
   --hover-color: var(--color-surface);
   --hover-background: var(--color-black);
 

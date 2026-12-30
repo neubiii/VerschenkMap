@@ -1,16 +1,28 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowReactive,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { storeToRefs } from 'pinia'
 import { ArrowDownIcon, PackageIcon, RotateCwIcon, SquarePlusIcon } from '@lucide/vue'
+import { answeredChanges } from '@/accountChanges'
 import { useAuthStore } from '@/features/auth/authStore'
 import OwnPostingCard from './OwnPostingCard.vue'
 import {
   displayStatus,
   fetchOwnPostings,
   type OwnPosting,
+  type OwnPostings,
   type OwnPostingsState,
 } from './ownPostings'
-import { pendingReportsText, setPendingReports } from './pendingReports'
+import { pendingReportsText, refreshPendingReports, setPendingReports } from './pendingReports'
 
 const emit = defineEmits<{ state: [state: OwnPostingsState] }>()
 
@@ -18,19 +30,21 @@ const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const state = shallowRef<OwnPostingsState>({ status: 'loading' })
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-// The outcome of an edit, a withdrawal or an unconfirmed change.
 const notice = ref('')
-// The request in flight, aborted when a newer one starts or this section unmounts.
+const checkNotice = ref('')
+const changing = shallowReactive(new Set<string>())
 let request: AbortController | undefined
+let readAt = 0
+let checking = false
 
 const statusMessage = computed(() => {
   const current = state.value
-  // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your postings…' : ''
-  const count = current.postings.length
-  if (count === 0) return 'You have no postings yet.'
-  return `${count} ${count === 1 ? 'posting' : 'postings'}.`
+  const { postings, total } = current
+  if (total === 0) return 'You have no postings yet.'
+  if (postings.length < total) return `The newest ${postings.length} of ${total} postings.`
+  return `${total} ${total === 1 ? 'posting' : 'postings'}.`
 })
 
 const reported = computed(() => {
@@ -47,33 +61,75 @@ const reported = computed(() => {
 watch(state, (current) => {
   emit('state', current)
   if (current.status !== 'loaded') return
+  if (current.postings.length < current.total) {
+    void refreshPendingReports(current.userId)
+    return
+  }
   setPendingReports(
     current.userId,
     reported.value.reduce((total, { count }) => total + count, 0),
   )
 })
 
-// Resets to loading first, so one account's postings are never shown while another's load.
-// Returns whether the postings loaded, or undefined if a newer read or account replaced this one.
-async function loadPostings(): Promise<boolean | undefined> {
+const answered = () => answeredChanges(currentUser.value?.id, 'postings', 'reports')
+
+// A read could remove a posting being withdrawn before its card reports the outcome.
+function mustWait() {
+  return changing.size > 0
+}
+
+function setChanging(id: string, active: boolean) {
+  if (!active) {
+    changing.delete(id)
+    return
+  }
+  if (!mustWait() && !checking) notice.value = checkNotice.value = ''
+  changing.add(id)
+}
+
+async function readPostings() {
   request?.abort()
   request = undefined
-  state.value = { status: 'loading' }
   const userId = currentUser.value?.id
-  if (!userId) return undefined
+  if (!userId) return
 
   const current = new AbortController()
   request = current
+  readAt = answered()
+  let own: OwnPostings
   try {
-    const postings = await fetchOwnPostings(userId, current.signal)
-    if (current !== request) return undefined
-    state.value = { status: 'loaded', userId, postings }
-    return true
+    own = await fetchOwnPostings(userId, current.signal)
   } catch {
-    if (current !== request) return undefined
-    state.value = { status: 'failed' }
-    return false
+    if (current !== request) return
+    request = undefined
+    if (state.value.status === 'loading') state.value = { status: 'failed' }
+    if (checking && !mustWait()) {
+      checkNotice.value =
+        'Your change couldn’t be confirmed, and your postings couldn’t be loaded again to check it. What you see may be out of date. Trying the change again is safe.'
+    }
+    return
   }
+  if (current !== request) return
+  request = undefined
+  if (readAt !== answered() || mustWait()) return
+
+  if (checking) {
+    checkNotice.value =
+      'Your change couldn’t be confirmed, so your postings were loaded again to show their current state.'
+  }
+  checking = false
+  const focused = document.activeElement
+  state.value = { status: 'loaded', userId, ...own }
+  await nextTick()
+  if (focused && !focused.isConnected) heading.value?.focus()
+}
+
+function loadPostings() {
+  state.value = { status: 'loading' }
+  changing.clear()
+  checking = false
+  notice.value = checkNotice.value = ''
+  void readPostings()
 }
 
 function updatePosting(id: string, update: (posting: OwnPosting) => OwnPosting) {
@@ -85,14 +141,18 @@ function updatePosting(id: string, update: (posting: OwnPosting) => OwnPosting) 
   state.value = { ...current, postings }
 }
 
-// Its card disappears, so focus moves to the heading, next to the notice.
 function removePosting(id: string, photosRemoved: boolean) {
   const current = state.value
   if (current.status !== 'loaded') return
-  state.value = { ...current, postings: current.postings.filter((posting) => posting.id !== id) }
-  notice.value = photosRemoved
+  state.value = {
+    ...current,
+    postings: current.postings.filter((posting) => posting.id !== id),
+    total: current.total - 1,
+  }
+  const outcome = photosRemoved
     ? 'Posting withdrawn.'
     : 'Posting withdrawn. Its photos couldn’t be deleted, so they may stay reachable at their old links.'
+  notice.value = [notice.value, outcome].filter(Boolean).join(' ')
   heading.value?.focus()
 }
 
@@ -103,37 +163,30 @@ function showPosting(id: string) {
   title?.closest('article')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
 }
 
-// Reading the postings again shows what was actually saved. The notice waits for the read, so it
-// says whether that worked; a read replaced by a newer one or another account sets none.
-async function reconcile() {
-  notice.value = ''
+function reconcile() {
+  checkNotice.value = 'Your change couldn’t be confirmed. Checking your postings…'
   heading.value?.focus()
-  const loaded = await loadPostings()
-  if (loaded === undefined) return
-  notice.value = loaded
-    ? 'Your change couldn’t be confirmed, so your postings were loaded again to show their current state.'
-    : 'Your change couldn’t be confirmed, and your postings couldn’t be loaded again to check it.'
+  checking = true
+  if (!mustWait()) void readPostings()
 }
 
-// The retry button disappears while loading, so focus moves to the section heading.
 function retry() {
-  notice.value = ''
   heading.value?.focus()
-  void loadPostings()
+  loadPostings()
 }
 
-// Also when another account signs in, for example in another tab.
-watch(
-  () => currentUser.value?.id,
-  () => {
-    notice.value = ''
-    void loadPostings()
-  },
-  { immediate: true },
-)
+watch(() => currentUser.value?.id, loadPostings, { immediate: true })
 
-// Set by the editor when it returns here, and cleared so that reloading doesn't show it again.
+watch([answered, () => changing.size], () => {
+  if (readAt !== answered() && !mustWait()) void readPostings()
+})
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible' && !mustWait()) void readPostings()
+}
+
 onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibilityChange)
   if (!history.state?.postingSaved) return
   history.replaceState({ ...history.state, postingSaved: undefined }, '')
   notice.value = 'Your changes were saved.'
@@ -141,6 +194,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   request?.abort()
   request = undefined
 })
@@ -154,6 +208,7 @@ onBeforeUnmount(() => {
     <div class="postings-status">
       <p class="hint" role="status">{{ statusMessage }}</p>
       <p :class="{ notice }" role="status">{{ notice }}</p>
+      <p :class="{ notice: checkNotice }" role="status">{{ checkNotice }}</p>
     </div>
 
     <section v-if="reported.length" class="reports" aria-labelledby="reports-heading">
@@ -201,6 +256,7 @@ onBeforeUnmount(() => {
         :key="posting.id"
         :user-id="state.userId"
         :posting="posting"
+        @saving="setChanging(posting.id, $event)"
         @updated="updatePosting(posting.id, $event)"
         @withdrawn="removePosting(posting.id, $event)"
         @unconfirmed="reconcile"
@@ -214,11 +270,6 @@ onBeforeUnmount(() => {
   margin: 0 0 0.25rem;
   font-size: 1.25rem;
   line-height: 1.3;
-}
-
-/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
-.my-postings-title:focus {
-  outline: none;
 }
 
 .postings-status {

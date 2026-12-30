@@ -4,7 +4,6 @@ import { supabase } from '@/supabase'
 
 export const PASSWORD_MIN_LENGTH = 8
 
-// Lets a page with unsaved changes ask before its Log out button signs out.
 export const confirmLogOutKey: InjectionKey<() => boolean> = Symbol('confirmLogOut')
 
 function auth() {
@@ -17,18 +16,15 @@ export async function signIn(email: string, password: string) {
   if (error) throw error
 }
 
-// `emailRedirectTo` is where the confirmation link returns to; Supabase only allows it when it is
-// listed in the project's redirect URLs, and otherwise falls back to the Site URL.
 export async function signUp(email: string, password: string, emailRedirectTo: string) {
   const { data, error } = await auth().signUp({ email, password, options: { emailRedirectTo } })
   if (error) throw error
-  // With email confirmation on, the account is created without a session. Supabase answers the same
-  // way for an email that already has an account, so the app never learns which emails are taken.
+  // Supabase answers the same way for an email that already has an account, so none is
+  // revealed.
   return data.session ? 'signed-in' : 'confirm-email'
 }
 
 export async function signOut() {
-  // Only this browser: the account stays signed in on the user's other devices.
   const { error } = await auth().signOut({ scope: 'local' })
   if (error) throw error
 }
@@ -56,7 +52,6 @@ export function authErrorMessage(error: unknown) {
   if (isAuthRetryableFetchError(error)) {
     return 'The server couldn’t be reached. Check your connection and try again.'
   }
-  // Supabase's own messages are written for users, such as which password rules weren't met.
   if (isAuthError(error)) return error.message
   return 'Something went wrong. Please try again.'
 }

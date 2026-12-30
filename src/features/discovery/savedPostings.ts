@@ -1,20 +1,14 @@
 import { accountClient } from '@/supabase'
 import { toPosting, type NearbyPostingRow, type Posting } from './listing'
 
-// A posting no longer listed keeps only its id and when it was saved: my_saved_postings returns no
-// other details for it.
 export type SavedPosting =
   | { status: 'listed'; id: string; savedAt: Date; own: boolean; posting: Posting }
   | { status: 'unavailable'; id: string; savedAt: Date }
 
-// Saving and removing are idempotent, so after 'failed', which includes no answer, trying again is
-// safe.
 export type SaveOutcome = { status: 'saved' | 'removed' | 'unavailable' | 'signed-out' | 'failed' }
 
-// A save or removal not answered yet.
 export type SaveChange = { save: boolean; outcome: Promise<SaveOutcome> }
 
-// 'unknown' when the account's saved postings couldn't be loaded.
 export type SaveState = 'loading' | 'unknown' | 'saved' | 'unsaved'
 
 export function saveMessage(outcome: SaveOutcome, save: boolean) {
@@ -47,24 +41,35 @@ function toSavedPosting(row: SavedPostingRow): SavedPosting {
   return { status: 'listed', id: row.id, savedAt, own: row.own, posting }
 }
 
-// Newest saved first, independent of the discovery area.
-export async function fetchSavedPostings(userId: string, signal: AbortSignal) {
-  const { data, error } = await accountClient(userId).rpc('my_saved_postings').abortSignal(signal)
+export type SavedPostings = { entries: SavedPosting[]; total: number }
+
+export async function fetchSavedPostings(
+  userId: string,
+  signal: AbortSignal,
+): Promise<SavedPostings> {
+  const { data, count, error } = await accountClient(userId)
+    .rpc('my_saved_postings', undefined, { count: 'exact' })
+    .abortSignal(signal)
   if (error) throw error
-  // Without generated database types the client returns `any`; this is the function's result table.
   const rows: SavedPostingRow[] = data
-  return rows.map(toSavedPosting)
+  return { entries: rows.map(toSavedPosting), total: count ?? rows.length }
 }
 
-// Row Level Security limits the rows to the account; the filter repeats it so the index is used.
-export async function fetchSavedPostingIds(userId: string) {
-  const { data, error } = await accountClient(userId)
+export async function isPostingSaved(userId: string, postingId: string, signal?: AbortSignal) {
+  const query = accountClient(userId)
     .from('saved_postings')
     .select('posting_id')
     .eq('user_id', userId)
+    .eq('posting_id', postingId)
+  const { data, error } = await (signal ? query.abortSignal(signal) : query)
   if (error) throw error
-  const rows: { posting_id: string }[] = data
-  return new Set(rows.map((row) => row.posting_id))
+  return data.length > 0
+}
+
+async function checkChange(userId: string, postingId: string, save: boolean): Promise<SaveOutcome> {
+  const saved = await isPostingSaved(userId, postingId).catch(() => undefined)
+  if (saved !== save) return { status: 'failed' }
+  return { status: save ? 'saved' : 'removed' }
 }
 
 export async function savePosting(userId: string, postingId: string): Promise<SaveOutcome> {
@@ -73,12 +78,10 @@ export async function savePosting(userId: string, postingId: string): Promise<Sa
       .from('saved_postings')
       .insert({ posting_id: postingId })
     if (!error || error.code === '23505') return { status: 'saved' }
-    // The posting was withdrawn.
     if (error.code === '23503') return { status: 'unavailable' }
-    return { status: SIGNED_OUT.has(error.code) ? 'signed-out' : 'failed' }
-  } catch {
-    return { status: 'failed' }
-  }
+    if (SIGNED_OUT.has(error.code)) return { status: 'signed-out' }
+  } catch {}
+  return checkChange(userId, postingId, true)
 }
 
 export async function removeSavedPosting(userId: string, postingId: string): Promise<SaveOutcome> {
@@ -89,8 +92,7 @@ export async function removeSavedPosting(userId: string, postingId: string): Pro
       .eq('user_id', userId)
       .eq('posting_id', postingId)
     if (!error) return { status: 'removed' }
-    return { status: SIGNED_OUT.has(error.code) ? 'signed-out' : 'failed' }
-  } catch {
-    return { status: 'failed' }
-  }
+    if (SIGNED_OUT.has(error.code)) return { status: 'signed-out' }
+  } catch {}
+  return checkChange(userId, postingId, false)
 }

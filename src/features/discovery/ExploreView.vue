@@ -14,15 +14,13 @@ const searchText = ref('')
     </template>
 
     <div class="explore">
-      <h1 class="visually-hidden">Explore free items</h1>
+      <h1 class="visually-hidden" tabindex="-1">Explore free items</h1>
       <DiscoveryMap :search="searchText" />
     </div>
   </DashboardLayout>
 </template>
 
 <style scoped>
-/* Safe-area padding on the edges that touch the screen keeps the map's controls and attribution
-   clear of notches and the home indicator. Mobile gives the full width to the map. */
 .explore {
   display: grid;
   padding: 0.5rem calc(0.5rem + env(safe-area-inset-right))

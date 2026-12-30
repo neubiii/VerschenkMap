@@ -1,17 +1,15 @@
 import { accountClient } from '@/supabase'
 import { photoUrl } from './listing'
 
-export type CollectedItem = {
+type CollectedItem = {
   id: string
   title: string
   description?: string
   photoUrl?: string
-  // Missing when the giver stays anonymous.
   posterName?: string
   reportedAt: Date
 }
 
-// `total` also counts reports beyond the newest ones the API returns at once.
 export type CollectedItems = { items: CollectedItem[]; total: number }
 
 export type CollectedItemsState =
@@ -36,7 +34,6 @@ export async function fetchCollectedItems(
     .rpc('my_collected_items', undefined, { count: 'exact' })
     .abortSignal(signal)
   if (error) throw error
-  // Without generated database types the client returns `any`; this is the function's result table.
   const rows: CollectedItemRow[] = data
   const items = rows.map((row) => ({
     id: row.item_id,

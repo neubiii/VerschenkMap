@@ -1,201 +1,151 @@
 # Data model
 
-## Current
+PostgreSQL with PostGIS on Supabase. This describes the schema after all files in `supabase/migrations/`; a hosted project may be behind (`npx supabase migration list --remote`).
 
-The schema is defined in `supabase/migrations/` (see below). Posting publishes through `create_posting`; Explore reads through `nearby_postings`; Saved items through `my_saved_postings`; Taken items through `my_collected_items`. Finders report collected items from Explore through `report_collection`; owners see the reports on their items in My postings and dismiss them through `dismiss_collection_report`.
-
-- **Accounts:** Supabase Auth users (`auth.users`, email and password). The app reads only the signed-in user's own email, creation date, profile name and postings.
-- **Discovery radius:** `1000 | 2500 | 5000` meters, 2,500 by default (`src/features/discovery/discoveryRadius.ts`).
-- **Discovery centre:** the browser's location, or a Mannheim development default.
-- **Listings:** Explore's `Posting` and `ListingItem` types (`src/features/discovery/listing.ts`) map the `nearby_postings` rows; photo paths become public URLs of `posting-images`. A missing display name means the posting is anonymous.
+`supabase/checks/` holds SQL checks of the permissions and of concurrent calls. They write to Storage's metadata directly, so run them only on an isolated, disposable test database, never on one that serves a deployment.
 
 ## Schema
 
-`20261202120000_create_postings.sql`, plus `posting_photo_references` from `20261209120000_create_posting_function.sql` the `taken` status from `20261217120000_mark_items_taken.sql`, `update_posting` from `20261229120000_update_posting.sql` (its 10-item limit from `20261229123000_limit_update_posting_items.sql`), `collection_reports` from `20261218120000_collection_reports.sql`, `ai_analysis_usage` from `20261221120000_ai_analysis_usage.sql`, and `saved_postings` from `20261222120000_saved_postings.sql`:
+```mermaid
+erDiagram
+  "auth.users" ||--o| profiles : has
+  "auth.users" ||--o{ postings : owns
+  "auth.users" ||--o{ collection_reports : reports
+  "auth.users" ||--o{ saved_postings : saves
+  "auth.users" ||--o| ai_analysis_usage : uses
+  postings ||--|{ posting_items : contains
+  postings ||--o{ saved_postings : "saved as"
+  postings ||--o{ posting_photo_references : uses
+  "storage.objects" ||--o| posting_photo_references : "referenced by"
+  posting_items ||--o{ collection_reports : receives
 
-```text
-auth.users 1 ── 0..1 profiles
-     ├── 0..N postings 1 ── 1..N posting_items 1 ── 0..N collection_reports
-     │             1 ── 0..N posting_photo_references N ── 1 storage.objects
-     ├── 0..N collection_reports (as reporter)
-     ├── 0..N saved_postings N ── 1 postings
-     └── 0..1 ai_analysis_usage
+  profiles {
+    uuid user_id PK, FK
+    text display_name
+  }
+  postings {
+    uuid id PK
+    uuid owner_id FK
+    geography pickup_location
+    text pickup_address
+    text group_photo_path
+    boolean show_display_name
+    timestamptz created_at
+  }
+  posting_items {
+    uuid id PK
+    uuid posting_id FK
+    text title
+    text description
+    text photo_path
+    smallint sort_order
+    text status
+  }
+  collection_reports {
+    uuid id PK
+    uuid item_id FK
+    uuid reporter_id FK
+    boolean send_thanks
+    timestamptz created_at
+    timestamptz dismissed_at
+  }
+  saved_postings {
+    uuid user_id PK, FK
+    uuid posting_id PK, FK
+    timestamptz created_at
+  }
+  posting_photo_references {
+    uuid object_id PK, FK
+    uuid posting_id FK
+  }
+  ai_analysis_usage {
+    uuid user_id PK, FK
+    date usage_date
+    integer analyses
+  }
 ```
 
-**`profiles`:** `user_id` (PK, FK to `auth.users`) and `display_name` (1–50 characters). Only the public name: no email, phone or address. Not created at sign-up; a user adds it when they want their name shown.
-
-**`postings`:** one donor, one pickup location, one map marker.
-
-| Column | Notes |
+| Table | Rules |
 |---|---|
-| `id` | UUID |
-| `owner_id` | FK to `auth.users`; never public |
-| `pickup_location` | `geography(Point, 4326)` with a GiST index. Exact and public; authoritative for markers and distance. Changed only by `update_posting` |
-| `pickup_address` | Optional text, 1–200 characters. Public; filled in from the pin by reverse geocoding or a chosen address suggestion, editable by the donor, never verified against the pin |
-| `group_photo_path` | Optional storage path of one photo showing all items |
-| `show_display_name` | Donor's choice per posting; `false` by default |
-| `created_at` | Set by the database |
+| `profiles` | Public name only, 1–50 characters; created when a user first wants it shown |
+| `postings` | Exact location (`geography(Point, 4326)`, GiST index) is authoritative. Address is optional, up to 200 characters. Name hidden by default |
+| `posting_items` | Title up to 80 characters, description up to 500. `status` goes from `available` to `taken`, never back |
+| `collection_reports` | One per finder and item, at most one active (not dismissed) per item. An active report hides the item without changing its `status` |
+| `saved_postings` | Bookmark of a whole posting, once per account |
+| `posting_photo_references` | Internal. A photo belongs to at most one posting and can't be deleted while in use (`on delete restrict`) |
+| `ai_analysis_usage` | Internal. One counter per account, for the current UTC day |
 
-**`posting_items`:** one row per individual item. Owner and location come from its posting.
-
-| Column | Notes |
-|---|---|
-| `id`, `posting_id` | UUID; FK to `postings`, deleted with it |
-| `title` | Required, at most 80 characters, not blank |
-| `description` | Optional, at most 500 characters, not blank |
-| `photo_path` | Optional storage path; only when the posting has no group photo |
-| `sort_order` | The order the donor entered the items |
-| `status` | `available` or `taken` (`20261217120000_mark_items_taken.sql`). Changed only by `mark_item_taken`, from available to taken, never back |
-
-**`collection_reports`:** a finder's report that they collected an item. An active report (not dismissed) hides the item from `nearby_postings` at once, without the owner's approval; the item's `status` doesn't change.
-
-| Column | Notes |
-|---|---|
-| `id` | UUID, generated by the database |
-| `item_id` | FK to `posting_items`, deleted with it, so withdrawing a posting deletes its reports |
-| `reporter_id` | FK to `auth.users`, deleted with it; never readable by clients. `my_collected_items` filters by it |
-| `send_thanks` | Whether the finder thanks the giver. No message text |
-| `created_at` | Set by the database |
-| `dismissed_at` | Set when the owner dismisses the report; the row is kept |
-
-One report per finder per item (`unique (item_id, reporter_id)`), so a dismissed reporter can't report the same item again, and at most one active report per item (partial unique index on `item_id` where `dismissed_at is null`, also used by `nearby_postings`). An index on `(reporter_id, created_at)` serves the rate limit.
-
-**`saved_postings`:** an account's bookmark of a whole posting: `user_id` (FK to `auth.users`, defaults to `auth.uid()`), `posting_id` (FK to `postings`) and `created_at`. The primary key `(user_id, posting_id)` saves a posting once per account; both keys cascade, so withdrawing a posting or deleting an account deletes its bookmarks. An index on `posting_id` serves the cascade.
-
-**`ai_analysis_usage`:** internal, one counter per account: `user_id` (PK, FK to `auth.users`, deleted with it), `usage_date` (the UTC day counted) and `analyses` (1–10). Clients have no privileges on it.
-
-**`posting_photo_references`:** internal, one row per photo a posting uses. `object_id` is the primary key and an FK to `storage.objects (id)` with `on delete restrict`; `posting_id` is an FK to `postings`, deleted with it. Clients have no privileges on it.
-
-The photo approach isn't stored: a group photo sits on the posting, individual photos on items, and without photos the two look the same. Items are never grouped just because they share coordinates or a display name.
+Apart from photos in use, all foreign keys cascade: withdrawing a posting removes its items, reports, bookmarks and photo references, and deleting an account removes its data. Photo files stay in Storage until they are deleted separately.
 
 ## Authorization
 
-- **RLS on every table:** a signed-in user reads only their own profile, postings, items and saved postings, and the reports on their own items. `anon` has no table privileges.
-- **Direct writes:** limited to columns the table constraints fully validate.
-  - Profiles: insert, update and delete your own.
-  - Postings: delete the whole posting with its items. No direct updates.
-  - Items: none, once the retirement below is applied.
-  - Saved postings: insert (`posting_id` only) and delete your own; select your own. No update.
-  - Collection reports: none. Owners may select `id`, `item_id`, `send_thanks`, `created_at` and `dismissed_at`, never `reporter_id`, so a request must name its columns (`select=*` is refused).
-- **Editing a posting:** `update_posting(posting_id, details, changed_items)`, executable only by `authenticated`, changes a posting's details and item texts in one transaction. It is `security definer` with an empty `search_path`.
-  - `details` may hold `pickup_address`, `show_display_name`, and `latitude` with `longitude`; missing fields keep their stored value. `changed_items` lists only changed items, at most 10, each with `id`, `title` and `description`. Any other field is refused, so photos, membership, order and status can't change.
-  - The posting must belong to `auth.uid()`, and every item to that posting, be available and appear once. The posting and items are locked first, so a concurrent `mark_item_taken` or withdrawal either finishes before and refuses the edit, or waits for it.
-  - Two edits of one posting run one after the other, and the last write wins without a conflict check. An item's title and description are written together, so changing only the title in one tab also replaces a description saved meanwhile in another. The address, the name choice and the pin (latitude with longitude) are each written only when sent, so edits to different ones are both kept, as are edits to different items.
-  - Text is trimmed, empty optional text becomes `null`, table constraints check lengths and blanks, and showing the name needs a profile, as in `create_posting`.
-  - It returns the posting's id. Errors: `42501` not signed in, `22023`, `22P02` and `23514` invalid input, `55000` a taken item, and `P0002` for a missing posting or item and another account's alike.
-- **Retiring the separate updates:** `supabase/pending/20261229130000_retire_separate_posting_updates.sql` removes `update_posting_details` and the direct item updates (`title`, `description`, `sort_order`). It moves to `supabase/migrations/` once the frontend using `update_posting` is live. Until then the API still lets owners change a taken item's text.
-- **Marking taken:** `mark_item_taken(item_id)`, executable only by `authenticated`, is the only status change. It is `security definer` with an empty `search_path`, and changes one item of a posting owned by `auth.uid()` from `available` to `taken` in a single update whose condition includes the expected status. Of concurrent attempts only one succeeds. It returns the item's id; errors are `42501` not signed in, `55000` already taken, and `P0002` for a missing item and another account's alike, so it reveals nothing about others' items.
-- **No direct inserts** into `postings` or `posting_items`, and no deleting single items, so a posting always keeps at least one item. Postings are created only by `create_posting`.
-- **Public reads:** `nearby_postings(center_lat, center_lng, radius_m)` is the only public read path, for visitors and signed-in users alike.
-  - It is a `security definer` function with an empty `search_path`, so its returned columns are the privacy boundary.
-  - It is `strict`: missing arguments return nothing, and an out-of-range centre or a radius outside 1–5,000 m is an error.
-  - It returns postings within the radius of their exact location, newest first and at most 200.
-  - For each posting: id, latitude and longitude, address, creation time, group photo path, the available items as JSON, and the display name only when `show_display_name` is set. It never returns an owner id or email.
-  - Items with an active collection report are left out, like taken items, and so are postings without a listed item.
+RLS is enabled on every table. Guests have no table access.
+
+| Data | Read directly | Write directly |
+|---|---|---|
+| Profile | Own | Insert, update, delete own |
+| Postings | Own | Delete own |
+| Items | Own | None |
+| Collection reports | On own items, without `reporter_id` | None |
+| Saved postings | Own | Insert, delete own |
+| Photo references, AI usage | None | None |
+
+Everything else goes through functions. They are `security definer` with an empty `search_path` and return only selected columns, because RLS hides rows but not columns. All except `nearby_postings` require a signed-in caller, taken from `auth.uid()`.
+
+| Function | Purpose |
+|---|---|
+| `nearby_postings(center_lat, center_lng, radius_m)` | Newest 200 postings with listed items (available, no active report), within a radius of up to 5,000 m. The only function guests can call |
+| `create_posting(posting_id, latitude, longitude, pickup_address, show_display_name, group_photo_path, items)` | Creates a posting with 1–10 items and either one group photo or item photos |
+| `update_posting(posting_id, details, changed_items)` | Changes details, and texts and existing photos of available items. The group photo can be replaced only while no item is taken |
+| `mark_item_taken(item_id)` | Marks an own item as taken, permanently |
+| `report_collection(item_id, send_thanks)` | Reports someone else's listed item, at most 10 new reports in 24 hours |
+| `dismiss_collection_report(report_id)` | Dismisses a report on an own item, which lists the item again unless taken |
+| `my_saved_postings()` | The caller's saved postings; unlisted ones return only id and save time |
+| `my_collected_items()` | Items the caller reported, without dismissed reports or withdrawn postings |
+| `consume_ai_analysis()` | Counts one of 10 daily analyses, for the [AI endpoint](architecture.md#ai-item-recognition) |
+
+| Error | Meaning |
+|---|---|
+| `42501` | Not signed in |
+| `P0002` | Missing, or owned by another account; deliberately the same |
+| `22023`, `22P02`, `23502`, `23514` | Invalid input; `23514` also for reporting an own item |
+| `23503`, `23505` | Photo missing or not the caller's; photo or posting id already used |
+| `55000` | Item already taken or no longer listed, or photo replaced meanwhile |
+| `54000` | Rate or usage limit reached |
+
+`20261229130000_retire_separate_posting_updates.sql` removes the direct item updates and `update_posting_details`. Without it, owners can still change the text of taken items through the API.
+
+## Transactions and concurrency
+
+- **Publishing:** posting, items and photo references are stored together or not at all. A repeated call with the same id returns the existing posting without comparing content.
+- **Photos:** unique references prevent using a photo twice. If a photo is deleted while it is being published, only one of the two succeeds.
+- **Replacing photos:** `update_posting` moves the photo reference in the same transaction as the other changes. The app also names the photo it replaces, so a delayed or parallel save can't overwrite a newer photo; it fails with `55000`. Sending a path the posting already uses there again changes nothing. Replacing a group photo locks all items, so none can be marked as taken meanwhile.
+- **Editing:** posting and items are locked first, so an edit and a concurrent "taken" or withdrawal run one after the other. Between two edits of texts, address, pin or name choice, the last write wins without a conflict warning, even if it is an older request that arrived late.
+- **Reporting:** a lock per account protects the rate limit, then a lock per item orders reports, "taken" and withdrawal. A retry returns the original report, even after the item was taken or the report dismissed.
+- **AI usage:** checking and counting are one statement, so parallel calls can't exceed the limit.
+
+These rely on Read Committed, PostgREST's default for function calls.
 
 ## Photo storage
 
-One public bucket, `posting-images`, holds group and item photos alike. The bucket is declared in `supabase/config.jsonc` and provisioned with `supabase seed buckets`; its access policies are in `20261208120000_create_posting_images_storage.sql`.
+One public bucket, `posting-images`: JPEG, PNG or WebP, at most 5 MiB.
 
-- **Limits:** JPEG, PNG or WebP (the same as `PHOTO_TYPES`), at most 5 MiB (5,242,880 bytes) per file. Storage enforces both, and the photo input rejects other files before they join the draft (`PHOTO_TYPES`, `PHOTO_MAX_BYTES`).
-- **Paths:** `<uuid>.<jpg|png|webp>` at the bucket root, enforced by the upload policy. No user id, original file name or folder; the posting's columns say whether a photo is a group or item photo.
-- **Reading:** anyone with a photo's public URL can download it, so the app shows photos with `getPublicUrl`. There is no public select policy, so visitors can't list the bucket. Signed-in users can list, copy or download through the API only their own uploads.
-- **Writing:** only signed-in users can upload. Only the uploader (`storage.objects.owner_id`) can delete, and not while a posting uses the photo: the foreign key from `posting_photo_references` refuses it for every role, including the dashboard. There is no update policy, so nothing can be overwritten or moved.
-
-**Uploads** (`src/features/posting/publishing.ts`): only when publishing, and only the photos of the active photo approach. Each file is named `${crypto.randomUUID()}.${extension}`, with the extension taken from the MIME type (`image/jpeg` → `jpg`, `image/png` → `png`, `image/webp` → `webp`), uploaded with `upsert: false`, and its name, without the bucket, is the photo path. After a failed publish, the uploads are kept in memory for the next try; any no longer in the draft are deleted then, and all of them when the draft is discarded, best effort. Photos of an attempt whose outcome is unknown are never deleted, since it may still create its posting. They, uploads whose deletion fails, and uploads of an account that is no longer signed in stay unused in the bucket.
-
-**Withdrawal** (`src/features/posting/ownPostings.ts`): the owner deletes the posting, which deletes its photo references, then its photos. Photos are deleted only after the posting's deletion is confirmed; if it isn't, or the photo deletion fails, they stay in the bucket.
-
-## Creating postings
-
-`create_posting(posting_id, latitude, longitude, pickup_address, show_display_name, group_photo_path, items)` returns the posting's id (`20261209130000_create_posting_with_client_id.sql` replaced the version without `posting_id`). The client uploads photos first; uploads aren't part of the transaction, so a failed publish leaves them unused, to retry with or delete.
-
-- **Access:** `security definer` with an empty `search_path`, executable only by `authenticated`. The owner is `auth.uid()`; without a signed-in user it fails.
-- **Input:** coordinates within ±90 and ±180. `show_display_name` is required, and `true` needs a profile. `items` is a JSON array of 1 to 10 objects with a string `title` and optional (`null` or missing) string `description` and `photo_path`; other keys are rejected. Text is trimmed and empty optional text becomes `null`; lengths and blanks are checked by the table constraints.
-- **Photos:** either one group photo or item photos, never both, and each path only once. Every path must be an object in `posting-images` uploaded by the caller (`owner_id`).
-- **Atomic:** the posting, its photo references and its items are inserted in one transaction; any error leaves nothing behind.
-- **Idempotent:** the client chooses the posting id, one per publishing attempt. Checks of the input alone run first. Then the posting is inserted with `on conflict (id) do nothing`, which waits for a running request with the same id. If the caller already has a posting with that id, it is returned without comparing content. Another owner's id fails with `23505`. Only after that are the profile and the photos checked, since they can change between requests.
-- **Concurrency:** a photo already used by a posting fails the reference's primary key, also when both are published at the same time. A photo deleted concurrently fails its foreign key, or the delete fails instead; never both succeed. Deleting a posting releases its photos for deletion.
-- **Errors:** `42501` not signed in; `22023` invalid input; `23503` a photo that isn't, or is no longer, the caller's upload; `23505` a photo already used, or a posting id of another owner; `23514` and `23502` from table constraints.
-
-## Collection reports
-
-`report_collection(item_id, send_thanks)` (`send_thanks` defaults to `false`) and `dismiss_collection_report(report_id)` are the only writes to `collection_reports`. Both are `security definer` with an empty `search_path`, executable only by `authenticated`. Neither changes an item's `status`; `mark_item_taken` is unchanged.
-
-**Reporting:** a signed-in finder reports an item of someone else's that is `available` and has no active report.
-
-- **Rate limit:** at most 10 new reports per account in a rolling 24 hours, dismissed ones included. Retries don't count. The count and the stored `created_at` use one time, read after the per-account and item locks and the eligibility checks rather than at the transaction's start, so a request that waited can't fall out of the window early.
-- **Answer:** the stored report (`report_id`, `saved_send_thanks`) and the current state (`report_dismissed`, `item_listed`).
-- **Retries:** an account's existing report for the item is returned before any check of the item, so a retry succeeds even after the item was taken or the report dismissed, with the stored `send_thanks`, not the retry's.
-- **Errors:** `42501` not signed in; `22023` a missing argument; `P0002` a missing item or withdrawn posting; `23514` your own item; `55000` no longer listed (taken, or under another finder's active report); `54000` the rate limit.
-
-**Dismissing:** the owner dismisses one report on their own item by its id, which lists the item again unless it is taken.
-
-- **Answer:** whether the item is listed now. One update whose condition includes `dismissed_at is null`, as in `mark_item_taken`, so of concurrent dismissals one changes the row; a retry or a concurrent dismissal is answered the same way.
-- **Errors:** `42501` not signed in; `22023` a missing id; `P0002` a missing report and one on another account's item alike.
-
-**Concurrency:**
-
-- **Per account:** `report_collection` takes a transaction-level advisory lock keyed by a hash of the caller's id. A duplicate request from another tab therefore waits and finds the first one's report, and concurrent requests can't all pass the limit's count. A hash collision between two accounts only makes them wait for each other.
-- **Per item:** `report_collection` locks the item's row, so reports, `mark_item_taken` and withdrawing the posting happen one after another. It checks for an active report in a new statement after the lock, which sees reports and dismissals committed meanwhile; a dismissal still in progress counts as active. The unique indexes back this up.
-- **Lock order:** only `report_collection` takes the advisory lock, before a single item row; a dismissal locks only its report row. This consistent order is meant to keep these functions and withdrawals from deadlocking. If Postgres does detect a deadlock, it aborts one transaction with `40P01`, which leaves nothing changed and can be retried.
-
-**Limitations:**
-
-- The limit is per account; several accounts get several allowances.
-- It relies on Read Committed, PostgREST's default for function calls.
-- Reports deleted with a withdrawn posting or a deleted account no longer count. Deleting a reporter's account also lists their reported items again.
-- A dismissed reporter can't report the same item again, even after really collecting it later.
-- Another finder can't report an item while it has an active report, so a second, genuine finder's thanks are refused until the first report is dismissed.
-- Owners get no push or email notification. The app shows a count of reports still to handle, read under the same RLS policy, and the reports themselves with their postings.
-
-**Finder's history:** `my_collected_items()` (`20261228200000_my_collected_items.sql`) is the only way a finder reads their reports. It is read-only, `security definer` with an empty `search_path`, executable only by `authenticated`, takes no arguments and returns the active reports of `auth.uid()` (`42501` when not signed in), newest first.
-
-- **Columns:** item id, title, description, item photo path, the giver's display name only when shown, and the report's time. Never an owner or posting id, address, location or group photo.
-- **Item status:** ignored, so an item stays listed after the giver marks it taken.
-- **Limitations:** withdrawn postings (and deleted giver accounts) take their reports with them, and dismissed reports are left out. Text and name choice are the giver's current ones; the date is the report's, not a confirmed collection. `max_rows` caps a response at the newest 1,000, while an exact count still covers all.
-
-## Saved postings
-
-Saving is a direct insert under RLS; a repeat fails the primary key (`23505`), which the client counts as saved, and a withdrawn posting fails the foreign key (`23503`). Removing is a direct delete, which succeeds whether or not the row exists. Any existing posting can be saved, including your own and unlisted ones.
-
-`my_saved_postings()` is the only read of saved postings' details. It is `security definer` with an empty `search_path`, executable only by `authenticated`, takes no arguments and reads the rows of `auth.uid()` (`42501` when not signed in), newest saved first, with no limit or radius.
-
-- **Listed postings:** the same fields as `nearby_postings` (id, coordinates, address, creation time, display name only when shown, group photo path, listed items as JSON), plus `saved_at` and `own`, whether it is the caller's posting. Never an owner id.
-- **No listed item** (all taken or under an active report): only `id` and `saved_at`; every other column is `null`.
-- **Listing rule:** it repeats `nearby_postings`' items condition (`available`, no active collection report); the two must change together.
-- **Limitations:** PostgREST's `max_rows` (1,000) caps a response, so an account with more saved postings sees only the newest 1,000, and Explore's saved state for older ones is unsaved.
-
-## AI analysis usage
-
-`consume_ai_analysis()` is the only access to `ai_analysis_usage`, called by `/api/analyze-items` with the caller's token before each analysis (see [architecture](architecture.md#ai-item-recognition)). It is `security definer` with an empty `search_path`, executable only by `authenticated`, takes no arguments and counts for `auth.uid()`.
-
-- **Limit:** 10 analyses per account per UTC calendar day (`now() at time zone 'utc'`, independent of the session's time zone), resetting at midnight UTC. It returns the analyses left today; errors are `42501` not signed in and `54000` the limit, which leaves the counter unchanged.
-- **Atomic:** one `insert … on conflict (user_id) do update … where` either starts the day at 1 or adds one below 10. Concurrent calls of one account wait for each other's row lock and see the committed count, so at most 10 are admitted.
-- **Day boundary:** the stored date never goes back. A request dated before midnight that reaches the row after one dated after it is counted on the later day, so it can't reset a day that has started.
-- **Limitations:** several accounts get several allowances. A counted analysis is never refunded. Deleting an account deletes its counter.
+- **Paths:** `<uuid>.<jpg|png|webp>`, without a user id or original file name.
+- **Reading:** anyone with the URL can open a photo. Visitors can't list the bucket.
+- **Writing:** signed-in users can upload; only the uploader can delete, and only unused photos. Nothing can be overwritten.
+- **Leftovers:** uploads of a save with an unknown outcome, uploads whose removal failed, and photos of deleted accounts can remain. A deleted photo may stay in caches for a while.
 
 ## Privacy
 
-- **RLS hides rows, not columns.** That's why other people's postings are read only through `nearby_postings` and, for saved ones, `my_saved_postings`, and for collected items `my_collected_items`, never from the tables.
-- **Public:** the exact pickup point and optional address are public, since finders need them. The donor's account and email never are.
-- **Photo paths are public,** so they contain no user id. Photo metadata such as EXIF location is public too unless it is removed before upload.
-- **A shown name** is the same on all of that donor's postings, so showing it links them; postings without a name can't be linked.
-- **Saved postings are private:** owners can't see who saved their postings or how many did. Unlisted saved postings return nothing but their id and save time.
-- **Reporters are anonymous to owners:** owners can't read `reporter_id`, so they can't link reports to an account or to each other. Report ids are random. Finders learn nothing about the owner or other reporters; `55000` doesn't say why an item is no longer listed. A retry does tell a reporter whether the owner dismissed their report.
+- **Public:** exact pickup location, address, photos and item texts, since finders need them. Owner ids and emails are never returned.
+- **Anonymous postings only hide the name.** A location, address or photo can still identify the donor, and postings at the same place can be linked.
+- **Photo metadata** is removed by the app, not by Storage. A direct API upload can still contain it.
+- **Reports are anonymous to the owner,** who sees only their time and thank-you, but may recognise the person who came.
+- **Saved postings are private;** owners can't see who saved theirs.
 
-## Planned
+## Limitations
 
-- **Open:** categories and filter fields; further photo rules.
-
-## Geo queries
-
-`ST_DWithin` on the geography column, with the radius in meters. This matches the circle the map uses to choose which listings to show. Points are built longitude first.
-
-## References
-
-- https://supabase.com/docs/guides/database/postgres/row-level-security
-- https://supabase.com/docs/guides/database/views
-- https://supabase.com/docs/guides/database/extensions/postgis
-- https://supabase.com/docs/guides/storage/security/access-control
-- https://supabase.com/docs/guides/storage/security/ownership
+- Limits apply per account, so several accounts get several allowances.
+- A dismissed finder can't report the same item again. While a report is active, no other finder can report the item.
+- Withdrawing a posting removes it from finders' history and frees its reports from the rate limit.
+- API responses are capped at 1,000 rows; lists show the exact total.

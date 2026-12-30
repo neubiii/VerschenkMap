@@ -8,7 +8,6 @@ function database() {
   return supabase
 }
 
-// The public name the user shows on postings, or null if they have no profile yet.
 export async function fetchDisplayName(userId: string): Promise<string | null> {
   const { data, error } = await database()
     .from('profiles')
@@ -19,8 +18,6 @@ export async function fetchDisplayName(userId: string): Promise<string | null> {
   return data?.display_name ?? null
 }
 
-// Only creates a profile, so an existing name is never replaced. Returns false if the account
-// already has one. The profile belongs to the account `db` sends requests as.
 export async function createProfile(db: SupabaseClient, displayName: string) {
   const { error } = await db.from('profiles').insert({ display_name: displayName })
   if (error?.code === '23505') return false

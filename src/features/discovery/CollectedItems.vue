@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { MapIcon, PackageIcon, RotateCwIcon } from '@lucide/vue'
+import { answeredChanges } from '@/accountChanges'
 import { useAuthStore } from '@/features/auth/authStore'
 import { fetchCollectedItems, type CollectedItemsState } from './collectedItems'
 
@@ -11,11 +12,11 @@ const { currentUser } = storeToRefs(useAuthStore())
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const state = shallowRef<CollectedItemsState>({ status: 'loading' })
+const failedPhotos = reactive(new Set<string>())
 let request: AbortController | undefined
 
 const statusMessage = computed(() => {
   const current = state.value
-  // A failure is reported by the alert below instead.
   if (current.status !== 'loaded')
     return current.status === 'loading' ? 'Loading your collected items…' : ''
   const { items, total } = current
@@ -26,11 +27,9 @@ const statusMessage = computed(() => {
 
 watch(state, (current) => emit('state', current))
 
-// Resets to loading first, so one account's items are never shown while another's load.
-async function load() {
+async function read() {
   request?.abort()
   request = undefined
-  state.value = { status: 'loading' }
   const userId = currentUser.value?.id
   if (!userId) return
 
@@ -40,17 +39,31 @@ async function load() {
     const collected = await fetchCollectedItems(userId, current.signal)
     if (current === request) state.value = { status: 'loaded', userId, ...collected }
   } catch {
-    if (current === request) state.value = { status: 'failed' }
+    if (current === request && state.value.status === 'loading') state.value = { status: 'failed' }
   }
 }
 
-// The retry button disappears while loading, so focus moves to the heading.
-function retry() {
-  heading.value?.focus()
-  void load()
+function load() {
+  state.value = { status: 'loading' }
+  void read()
 }
 
-watch(() => currentUser.value?.id, load, { immediate: true })
+function retry() {
+  heading.value?.focus()
+  load()
+}
+
+watch(
+  [
+    () => currentUser.value?.id,
+    () => answeredChanges(currentUser.value?.id, 'reports', 'postings'),
+  ],
+  ([userId], [before]) => {
+    if (userId && userId === before) void read()
+    else load()
+  },
+  { immediate: true },
+)
 
 onBeforeUnmount(() => {
   request?.abort()
@@ -95,12 +108,14 @@ onBeforeUnmount(() => {
     <ul v-else class="item-grid items">
       <li v-for="item in state.items" :key="item.id" class="item-card">
         <img
-          v-if="item.photoUrl"
+          v-if="item.photoUrl && !failedPhotos.has(item.photoUrl)"
+          :key="item.photoUrl"
           class="photo"
           :src="item.photoUrl"
           :alt="`Photo of ${item.title}`"
           loading="lazy"
           decoding="async"
+          @error="failedPhotos.add(item.photoUrl)"
         />
         <span v-else class="photo no-photo">
           <PackageIcon :size="32" :stroke-width="1.5" aria-hidden="true" />
@@ -127,11 +142,6 @@ onBeforeUnmount(() => {
   margin: 0 0 0.25rem;
   font-size: 1.25rem;
   line-height: 1.3;
-}
-
-/* Focus is moved here programmatically; it is not a control, so it needs no focus ring. */
-.heading:focus {
-  outline: none;
 }
 
 .status {
@@ -176,7 +186,6 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-/* Keeps the line breaks the poster typed. */
 .description {
   margin: 0.25rem 0 0;
   font-size: 0.9375rem;
