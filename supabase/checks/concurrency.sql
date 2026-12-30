@@ -1,4 +1,7 @@
--- Two-session checks. Unlike authorization.sql these commit, so use a development project.
+-- Only for an isolated, disposable test database, never one that serves a deployment: it writes to
+-- and deletes from Storage's metadata directly, and commits.
+--
+-- Two-session checks.
 --
 -- 1. Run the setup below once, as postgres.
 -- 2. For each case: select checks.reset(); then run line A in one psql session and line B in a

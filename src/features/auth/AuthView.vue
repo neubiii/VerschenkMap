@@ -157,7 +157,9 @@ async function submit() {
             :aria-invalid="!!emailError"
             :aria-describedby="emailError ? 'auth-email-error' : undefined"
           />
-          <p v-if="emailError" id="auth-email-error" class="field-error">{{ emailError }}</p>
+          <p v-if="emailError" id="auth-email-error" class="field-error" role="alert">
+            {{ emailError }}
+          </p>
 
           <label class="field-label" for="auth-password">Password</label>
           <input
@@ -172,7 +174,7 @@ async function submit() {
           <p v-if="isSignUp" id="auth-password-hint" class="hint">
             At least {{ PASSWORD_MIN_LENGTH }} characters.
           </p>
-          <p v-if="passwordError" id="auth-password-error" class="field-error">
+          <p v-if="passwordError" id="auth-password-error" class="field-error" role="alert">
             {{ passwordError }}
           </p>
 

@@ -1,3 +1,6 @@
+-- Only for an isolated, disposable test database, never one that serves a deployment: it writes to
+-- Storage's metadata directly.
+--
 -- Checks permissions, privacy and input rules as guest, giver and finder. Creates its own data and
 -- rolls everything back. Run it with psql as postgres; every row must say ok.
 begin;

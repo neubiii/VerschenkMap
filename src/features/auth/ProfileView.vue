@@ -61,7 +61,7 @@ watch(currentUser, (user) => {
   <DashboardLayout>
     <header class="page-header">
       <div class="page-heading">
-        <h1 class="page-title">Profile</h1>
+        <h1 class="page-title" tabindex="-1">Profile</h1>
       </div>
       <div v-if="currentUser" class="page-bar">
         <TabList v-model="tab" :tabs="tabs" label="Profile" name="profile" />

@@ -23,7 +23,7 @@ const description = defineModel<string>('description', { required: true })
       :aria-invalid="titleInvalid"
       :aria-describedby="titleInvalid ? `${titleId}-error` : undefined"
     />
-    <p v-if="titleInvalid" :id="`${titleId}-error`" class="field-error">
+    <p v-if="titleInvalid" :id="`${titleId}-error`" class="field-error" role="alert">
       Enter a title for this item.
     </p>
 

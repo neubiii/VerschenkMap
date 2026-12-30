@@ -14,7 +14,7 @@ const props = defineProps<{
   draftIsEmpty?: boolean
   storedPhoto?: string
   existingItems?: ItemSuggestion[]
-  reportedCount?: number
+  hasReportedItem?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -37,9 +37,8 @@ let longWait: ReturnType<typeof setTimeout> | undefined
 
 const tooLarge = computed(() => (photo.value?.size ?? 0) > AI_PHOTO_MAX_BYTES)
 const editing = computed(() => props.existingItems !== undefined)
-const mayFill = computed(() =>
-  props.existingItems ? props.existingItems.length > 0 : props.draftIsEmpty,
-)
+// A report belongs to one item, and suggestions could give that item another item's text.
+const mayFill = computed(() => (editing.value ? !props.hasReportedItem : props.draftIsEmpty))
 const existingTexts = computed(() =>
   JSON.stringify(props.existingItems?.map(({ title, description }) => [title, description])),
 )
@@ -51,7 +50,7 @@ const hint = computed(() => {
   }
   if (!currentUser.value || added.value) return ''
   if (!mayFill.value && editing.value) {
-    return 'Every item is reported collected, so there’s nothing to fill in.'
+    return 'Not available while an item is reported collected. You can still edit the texts yourself.'
   }
   if (!mayFill.value) return 'Only fills an empty item list. You’ve already added something.'
   if (!photo.value) return 'Add a photo first.'
@@ -105,21 +104,16 @@ function filledText(count: number) {
   const found = `${count} ${count === 1 ? 'item' : 'items'} found`
   const existing = props.existingItems?.length ?? count
   const check = `Check and edit ${Math.min(count, existing) === 1 ? 'it' : 'them'} before you continue.`
-  const reported = props.reportedCount ?? 0
-  const has = reported ? `${existing} not reported collected` : existing
-  const kept = reported
-    ? ` ${reported === 1 ? 'The item reported collected stays as it is' : 'The items reported collected stay as they are'}.`
-    : ''
   if (count > existing) {
     const filled = existing === 1 ? 'only the first is' : `only the first ${existing} are`
-    return `${found}, but your posting has ${has}, so ${filled} filled in.${kept} ${check}`
+    return `${found}, but your posting has ${existing}, so ${filled} filled in. ${check}`
   }
   if (count < existing) {
     const rest = existing - count
     const unchanged = rest === 1 ? 'last one is' : `last ${rest} are`
-    return `${found} and filled in. Your posting has ${has}, so the ${unchanged} unchanged.${kept} ${check}`
+    return `${found} and filled in. Your posting has ${existing}, so the ${unchanged} unchanged. ${check}`
   }
-  return `${found} and filled in.${kept} ${check}`
+  return `${found} and filled in. ${check}`
 }
 
 async function suggest() {

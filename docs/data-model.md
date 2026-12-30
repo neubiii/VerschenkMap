@@ -2,7 +2,7 @@
 
 PostgreSQL with PostGIS on Supabase. This describes the schema after all files in `supabase/migrations/`; a hosted project may be behind (`npx supabase migration list --remote`).
 
-`supabase/checks/` holds SQL checks of the permissions and of concurrent calls, for a development project.
+`supabase/checks/` holds SQL checks of the permissions and of concurrent calls. They write to Storage's metadata directly, so run them only on an isolated, disposable test database, never on one that serves a deployment.
 
 ## Schema
 

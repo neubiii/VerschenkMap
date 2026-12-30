@@ -217,7 +217,7 @@ function submit() {
                 Saved to your profile when you {{ submitVerb }}, and shown on every posting where
                 you choose to show your name. Your email address is never shown.
               </p>
-              <p v-if="displayNameError" id="display-name-error" class="field-error">
+              <p v-if="displayNameError" id="display-name-error" class="field-error" role="alert">
                 {{ displayNameError }}
               </p>
             </template>

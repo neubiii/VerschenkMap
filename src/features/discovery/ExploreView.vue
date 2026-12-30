@@ -14,7 +14,7 @@ const searchText = ref('')
     </template>
 
     <div class="explore">
-      <h1 class="visually-hidden">Explore free items</h1>
+      <h1 class="visually-hidden" tabindex="-1">Explore free items</h1>
       <DiscoveryMap :search="searchText" />
     </div>
   </DashboardLayout>
