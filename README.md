@@ -54,11 +54,11 @@ The map and the posting draft work without configuration. For everything else, c
 
 **Supabase setup**
 
-1. Apply the migrations and create the photo bucket:
+1. Apply the migrations and create the photo bucket (Supabase CLI 3; without `--remote`, commands target a local database):
 
    ```bash
    npx supabase link --project-ref <project-ref>
-   npx supabase db push
+   npx supabase db push --remote
    npx supabase seed buckets --remote=<project-ref>
    ```
 

@@ -111,11 +111,11 @@ Target: Vercel with a hosted Supabase project.
 
 | Area | Required |
 |---|---|
-| Migrations | Apply all of `supabase/migrations/` in order. A file in the repository doesn't prove that it was applied; check with `npx supabase migration list --linked` |
+| Migrations | Apply all of `supabase/migrations/` in order. A file in the repository doesn't prove that it was applied; check with `npx supabase migration list --remote` |
 | Storage | `npx supabase seed buckets --remote=<project-ref>`; migrations add only the access policies |
-| Auth | Set the Site URL and redirect URLs. Public sign-up with email confirmation needs custom SMTP, since the [default service](https://supabase.com/docs/guides/auth/auth-smtp) delivers only to the project's team |
+| Auth | Set the Site URL and redirect URLs. Public sign-up with email confirmation needs custom SMTP: the [default service](https://supabase.com/docs/guides/auth/auth-smtp) delivers only to the project's team, 2 emails per hour |
 | Supabase config | Don't push `supabase/config.jsonc` unchanged; its Auth section holds local defaults |
-| Routing | **Missing:** `vercel.json` needs a [rewrite to `index.html`](https://vercel.com/docs/frameworks/frontend/vite). Without it, reloads and direct links other than `/` return 404 |
+| Routing | `vercel.json` [rewrites](https://vercel.com/docs/frameworks/frontend/vite) page paths to `index.html`. `/api/` and `/assets/` are excluded, so an unknown endpoint or outdated file returns 404 instead of the page. Not yet confirmed on a deployment |
 | Environment | The `VITE_` variables at build time; the two Supabase values and the Cloudflare credentials also at run time |
 | Geoapify | Restrict the key to the demo's origin |
 | Cloudflare | Above the [free daily allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/), analyses fail on the free plan and are billed on a paid plan |

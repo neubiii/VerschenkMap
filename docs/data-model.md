@@ -1,6 +1,6 @@
 # Data model
 
-PostgreSQL with PostGIS on Supabase. This describes the schema after all files in `supabase/migrations/`; a hosted project may be behind (`npx supabase migration list --linked`).
+PostgreSQL with PostGIS on Supabase. This describes the schema after all files in `supabase/migrations/`; a hosted project may be behind (`npx supabase migration list --remote`).
 
 The guarantees below follow from the SQL. Concurrent behaviour hasn't been tested against a running database.
 
