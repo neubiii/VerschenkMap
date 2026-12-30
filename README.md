@@ -2,8 +2,6 @@
 
 A map-based web app for finding and sharing free items nearby, inspired by the German practice of *zu verschenken*: leaving usable furniture, books or appliances outside for anyone to take.
 
-A learning and portfolio project, not a public product.
-
 ## Features
 
 - **Explore:** map of free items within 1, 2.5 or 5 km, with search, posting details and photos
@@ -73,19 +71,10 @@ The map and the posting draft work without configuration. For everything else, c
 | `npm run format:check` | Prettier check of `src/` |
 | `npm run build` | Type-check and production build |
 
-There is no automated test suite yet. Checked so far:
 
 - **Database:** the SQL checks in `supabase/checks/` pass on a local PostgreSQL 17: 118 for authorization, and 25 concurrency cases with two parallel sessions. Supabase's roles and Storage tables were imitated, and geometry functions simplified.
 - **Interface:** main flows in Playwright's Chromium, Firefox and WebKit on Windows, with mocked backend responses.
 
-Not yet checked: these database rules systematically on a hosted project, a deployment, Safari, real phones and screen readers. Automated accessibility scans were run, but WCAG conformance isn't claimed.
-
-## Known limitations
-
-- Explore loads at most the newest 200 postings in an area, and search covers only those.
-- There are no real-time updates.
-- Pickup locations, addresses and photos are public. Hiding your name doesn't guarantee anonymity.
-- Deploying it has [open prerequisites](docs/architecture.md#deployment), more of them for public sign-up than for a small demo.
 
 ## Documentation
 
